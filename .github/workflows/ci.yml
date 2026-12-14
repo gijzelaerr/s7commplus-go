@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Fuzz the decoders for 30 seconds
+        if: runner.os == 'Linux'
+        run: go test ./vlq -run '^$' -fuzz FuzzDecoders -fuzztime 30s
+      - run: go build -o s7commplus-decode-oracle${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/s7commplus-decode-oracle
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Fetch the conformance corpus at CORPUS_PIN
+        run: |
+          git clone --quiet https://github.com/gijzelaerr/lean-s7commplus .corpus
+          git -C .corpus checkout --quiet "$(cat CORPUS_PIN)"
+      - name: The decoder oracle passes the conformance corpus
+        run: python .corpus/integration/conformance.py check-oracle --kinds "$(cat CORPUS_KINDS)" ./s7commplus-decode-oracle${{ runner.os == 'Windows' && '.exe' || '' }}
