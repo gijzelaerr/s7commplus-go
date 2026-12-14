@@ -2,7 +2,9 @@
 // of lean-s7commplus's lean-s7commplus-cli, so that the same integration tests drive both:
 //
 //	s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N]
-//	    [--sessionkey] [--test-key2 HEX] [--password PW] HOST PORT COMMAND...
+//	    [--sessionkey] [--test-key2 HEX]
+//	    [--pin SHA256HEX | --insecure | --tls-ca PEM] [--tls-cert PEM --tls-key PEM]
+//	    [--password PW [--user NAME]] HOST PORT COMMAND...
 //
 //	read DB START SIZE                 the bytes as hex
 //	write DB START HEX
@@ -27,12 +29,20 @@
 // random one, so the session key matches the one an emulator holds, and --password PW
 // legitimates the session.
 //
+// --pin, --insecure and --tls-ca run the session over TLS, as lean-s7commplus-tls-cli
+// does: --pin checks the SHA-256 fingerprint of the PLC certificate (colons allowed),
+// --insecure accepts any certificate and says so, --tls-ca verifies it against a CA (and
+// the host name). --tls-cert and --tls-key offer a client certificate. Over TLS,
+// --password legitimates the session in the exchange the firmware expects and --user
+// adds a user name to the new exchange.
+//
 // Areas and LIDs are decimal or 0x hex; a data block's area is 0x8A0E0000 plus its
 // number, I, Q and M are 80, 81 and 82. Codes print as 0x and upper-case hex.
 package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -43,7 +53,8 @@ import (
 	s7 "github.com/gijzelaerr/s7commplus-go"
 )
 
-const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] [--sessionkey] [--test-key2 HEX] [--password PW] HOST PORT " +
+const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] [--sessionkey] [--test-key2 HEX] " +
+	"[--pin SHA256HEX | --insecure | --tls-ca PEM] [--tls-cert PEM --tls-key PEM] [--password PW [--user NAME]] HOST PORT " +
 	"(read DB START SIZE | write DB START HEX | browse | cpu-state | read-lids AREA LID... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
 	"write-lids-multi AREA:LID:LID=HEX...)"
@@ -105,8 +116,41 @@ func run(args []string) (int, error) {
 		return 2, err
 	}
 	opts := &s7.Options{Limits: s7.Limits{MaxItems: limit(maxItems), MaxRequestBytes: limit(maxBytes)}, Emulator: emulator}
+	var user, certFile, keyFile string
+	hasPassword, hasUser := false, false
 	for len(rest) > 0 && strings.HasPrefix(rest[0], "--") {
 		switch {
+		case rest[0] == "--pin" && len(rest) > 1:
+			pin, err := parseHex(strings.ReplaceAll(rest[1], ":", ""))
+			if err != nil || len(pin) != 32 || opts.TLS {
+				return 2, errUsage
+			}
+			opts.TLS, opts.TLSCertFingerprint = true, pin
+			rest = rest[2:]
+		case rest[0] == "--insecure":
+			if opts.TLS {
+				return 2, errUsage
+			}
+			opts.TLS, opts.TLSInsecureSkipVerify = true, true
+			rest = rest[1:]
+		case rest[0] == "--tls-ca" && len(rest) > 1:
+			pem, err := os.ReadFile(rest[1])
+			if err != nil {
+				return 2, err
+			}
+			pool, err := s7.LoadCertPool(pem)
+			if err != nil || opts.TLS {
+				return 2, errUsage
+			}
+			opts.TLS, opts.TLSRootCAs = true, pool
+			rest = rest[2:]
+		case rest[0] == "--tls-cert" && len(rest) > 1:
+			certFile, rest = rest[1], rest[2:]
+		case rest[0] == "--tls-key" && len(rest) > 1:
+			keyFile, rest = rest[1], rest[2:]
+		case rest[0] == "--user" && len(rest) > 1 && !hasUser:
+			user, hasUser = rest[1], true
+			rest = rest[2:]
 		case rest[0] == "--sessionkey":
 			// SessionKey sessions start whenever the PLC asks for one.
 			rest = rest[1:]
@@ -117,12 +161,26 @@ func run(args []string) (int, error) {
 			}
 			opts.TestKey2 = key2
 			rest = rest[2:]
-		case rest[0] == "--password" && len(rest) > 1:
-			opts.Password = rest[1]
+		case rest[0] == "--password" && len(rest) > 1 && !hasPassword:
+			opts.Password, hasPassword = rest[1], true
 			rest = rest[2:]
 		default:
 			return 2, fmt.Errorf("%s is not supported", rest[0])
 		}
+	}
+	if hasUser && !hasPassword {
+		return 2, errors.New("--user needs --password")
+	}
+	opts.Username = user
+	if (certFile == "") != (keyFile == "") || certFile != "" && !opts.TLS {
+		return 2, errUsage
+	}
+	if certFile != "" {
+		certificate, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			return 2, err
+		}
+		opts.TLSCertificates = []tls.Certificate{certificate}
 	}
 	if len(rest) < 3 {
 		return 2, errUsage
@@ -135,15 +193,56 @@ func run(args []string) (int, error) {
 	if err != nil {
 		return 2, err
 	}
+	if opts.TLSInsecureSkipVerify {
+		fmt.Fprintln(os.Stderr, "warning: --insecure accepts any certificate")
+	}
+	// Over TLS the CLI legitimates after the session opens, to report it.
+	password := ""
+	if opts.TLS {
+		password, opts.Password, opts.Username = opts.Password, "", ""
+	}
 	client, err := s7.DialHostPort(context.Background(), rest[0], int(port), opts)
 	if err != nil {
 		return 1, err
 	}
 	defer client.Close()
+	if opts.TLS {
+		fmt.Fprintf(os.Stderr, "connected over %s\n", client.TLSVersion())
+		if password != "" {
+			if err := legitimate(client, password, user); err != nil {
+				return 1, err
+			}
+		}
+	}
 	if err := cmd(client); err != nil {
 		return 1, err
 	}
 	return 0, nil
+}
+
+// legitimate legitimates a TLS session after it opens and says what it did, as
+// lean-s7commplus-tls-cli does: the legacy exchange has no user name, so --user is then
+// left out with a warning.
+func legitimate(client *s7.Client, password, user string) error {
+	mode := client.LegitimationMode()
+	sendUser := user
+	if mode == s7.LegitimationLegacy {
+		sendUser = ""
+	}
+	report, err := client.Authenticate(password, sendUser)
+	if err != nil {
+		return err
+	}
+	if report == nil {
+		level, _ := client.ProtectionLevel()
+		fmt.Fprintf(os.Stderr, "not legitimated: the PLC grants full access (protection level %d)\n", level)
+		return nil
+	}
+	fmt.Fprintf(os.Stderr, "legitimated (%s), protection level %d -> %d\n", report.Mode, report.Before, report.After)
+	if report.Mode == s7.LegitimationLegacy && user != "" {
+		fmt.Fprintln(os.Stderr, "warning: the legacy legitimation has no user name; --user was not sent")
+	}
+	return nil
 }
 
 type command func(*s7.Client) error

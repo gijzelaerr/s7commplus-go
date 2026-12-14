@@ -214,3 +214,40 @@ func TestLegitimationReply(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestTLSLegitimationReply(t *testing.T) {
+	cases := []struct {
+		hex  string
+		want error
+	}{
+		{"0000000000", nil},
+		{"00", nil},
+		// 0x80008318FFFFFF9C: access denied from the security subsystem (CPU 1211C FW V4.7).
+		{vlqHex(0x80008318FFFFFF9C), ErrAuthentication},
+		{vlqHex(0x8000000000000016), ErrAuthentication},
+		{vlqHex(0x800000000000FF8A), ErrAuthentication},
+		{vlqHex(0x8104), ErrConnection},
+		{"", ErrConnection},
+	}
+	for _, tc := range cases {
+		err := checkTLSLegitimationReply(mustHex(t, tc.hex))
+		if tc.want == nil && err != nil || tc.want != nil && !errors.Is(err, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.hex, err, tc.want)
+		}
+	}
+}
+
+func TestTLSReplyIntegrity(t *testing.T) {
+	// A CPU 1511-1 PN FW V2.9.9 answers a DB read with read id 1 at sequence 4 with
+	// "... 00 00 05 00000000" (lean-s7commplus tlsReplyIntegrityId).
+	kind, fill := tlsResponseIntegrity(FunctionGetMultiVariables)
+	body, err := stripIntegrity(kind, fill, mustHex(t, "0001120400010203000005"+"00000000"))
+	if err != nil || hex.EncodeToString(body) != "00011204000102030000" {
+		t.Fatalf("got %x, %v", body, err)
+	}
+	if kind, _ := tlsResponseIntegrity(FunctionSetVariable); kind != integrityAfterBody {
+		t.Errorf("SetVariable over TLS: %v", kind)
+	}
+}
+
+func vlqHex(v uint64) string { return hex.EncodeToString(vlq.AppendUint64(nil, v)) }

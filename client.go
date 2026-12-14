@@ -3,6 +3,8 @@ package s7commplus
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -33,8 +35,24 @@ type Options struct {
 	// as a controller's do and the s7commplus emulator's do not. Nil detects it from the
 	// reply.
 	ExploreHeader *bool
-	// Password legitimates a V1 SessionKey session after its setup. Empty: none.
+	// Password legitimates the session after its setup: a V1 SessionKey session with its
+	// password exchange, a TLS session with the legacy or the new exchange, whichever the
+	// firmware expects (Authenticate). Empty: none.
 	Password string
+	// Username is the user name of the new TLS legitimation (user management); the legacy
+	// exchange has no field for it.
+	Username string
+
+	// TLS runs the session inside TLS, after InitSSL (S7CommPlus V2 and V3 PLCs). The
+	// PLC certificate must be checked one way or another: TLSRootCAs, TLSCertFingerprint
+	// (SHA-256 of the certificate, the way to accept a self-signed PLC certificate), or
+	// both, or TLSInsecureSkipVerify, which accepts any certificate.
+	TLS                   bool
+	TLSRootCAs            *x509.CertPool
+	TLSCertFingerprint    []byte
+	TLSInsecureSkipVerify bool
+	// TLSCertificates are the client certificates offered to the PLC.
+	TLSCertificates []tls.Certificate
 	// Emulator says the peer is the s7commplus emulator, whose SessionKey replies place
 	// their IntegrityIds differently from a controller of the same key family
 	// (lean-s7commplus responseIntegrity) and whose EXPLORE replies have no ExploreId.
@@ -89,6 +107,15 @@ type Client struct {
 	notifications   [][]byte
 	closed          bool
 	lastHeader      ResponseHeader
+
+	tls             *tls.Conn
+	tlsState        tls.ConnectionState
+	peerFingerprint []byte
+	// omsSecret keys the new TLS legitimation; it rolls after each answer sent.
+	omsSecret []byte
+	// Legitimation is what the password legitimation of a TLS session did at Dial, if
+	// it ran.
+	legitimation *LegitimationReport
 }
 
 // Dial connects to the PLC at address (host:port; the S7CommPlus port is 102) and sets
@@ -108,6 +135,16 @@ func Dial(ctx context.Context, address string, opts *Options) (*Client, error) {
 	}
 	c := &Client{opts: o, conn: conn}
 	c.stream = &pduStream{source: conn}
+	if o.TLS {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			host = address
+		}
+		if err := c.startTLS(host, deadline); err != nil {
+			c.closeTransport()
+			return nil, err
+		}
+	}
 	if err := c.setup(deadline); err != nil {
 		c.closeTransport()
 		return nil, err
@@ -126,7 +163,7 @@ func DialHostPort(ctx context.Context, host string, port int, opts *Options) (*C
 // S7CommPlusConnection.connect does without TLS.
 func (c *Client) setup(deadline time.Time) error {
 	p := c.s.encodeCreateObject()
-	if err := c.conn.send(p.frame); err != nil {
+	if err := c.sendFrame(p.frame); err != nil {
 		return err
 	}
 	version, payload, err := c.awaitReply(p, deadline)
@@ -136,11 +173,14 @@ func (c *Client) setup(deadline time.Time) error {
 	if err := c.s.applyCreateObjectReply(version, payload); err != nil {
 		return err
 	}
-	if c.s.version >= VersionV2 {
-		return connectionError("PLC reports S7CommPlus V%d, which needs TLS; TLS sessions are not supported yet", c.s.version)
+	if c.s.tls {
+		// Data requests over TLS are V2 frames, whatever the CreateObject reply's version.
+		c.s.version = VersionV2
+	} else if c.s.version >= VersionV2 {
+		return connectionError("PLC reports S7CommPlus V%d, which needs TLS: connect with Options.TLS", c.s.version)
 	}
 	var securityKey, sessionKey []byte
-	if c.s.challenge != nil && c.s.fingerprint != "" {
+	if !c.s.tls && c.s.challenge != nil && c.s.fingerprint != "" {
 		publicKey, family, err := sessionkey.PublicKey(c.s.fingerprint)
 		if err != nil {
 			return errNoSessionKey(err.Error())
@@ -158,7 +198,7 @@ func (c *Client) setup(deadline time.Time) error {
 		c.s.family, c.s.publicKey = family, publicKey
 	}
 	setup := c.s.encodeSessionSetup(securityKey)
-	if err := c.conn.send(setup.frame); err != nil {
+	if err := c.sendFrame(setup.frame); err != nil {
 		return err
 	}
 	_, reply, err := c.awaitReply(setup, deadline)
@@ -183,7 +223,28 @@ func (c *Client) setup(deadline time.Time) error {
 			return err
 		}
 	}
-	// A PLC that does not report a protection level is still usable.
+	if c.s.tls {
+		// V2 IntegrityIds, both counters from 0.
+		c.s.withIntegrity = true
+		c.s.integrityRead, c.s.integrityWrite = 0, 0
+	}
+	if err := c.readProtectionLevel(); err != nil {
+		return err
+	}
+	if c.s.tls && c.opts.Password != "" {
+		report, err := c.authenticateLocked(c.opts.Password, c.opts.Username)
+		if err != nil {
+			return err
+		}
+		c.legitimation = report
+	}
+	return nil
+}
+
+// readProtectionLevel reads the session's effective protection level. A PLC that does
+// not report one is still usable: the level is then unknown.
+func (c *Client) readProtectionLevel() error {
+	c.protectionLevel = nil
 	levelPayload := buildGetVarSubstreamedPayload(c.s.id, IDEffectiveProtectionLevel, c.s.fixedQualifier())
 	r, err := c.exchangeLocked(FunctionGetVarSubstreamed, levelPayload, 4, c.opts.RequestTimeout)
 	if err != nil {
@@ -351,7 +412,7 @@ func (c *Client) exchangeLocked(function uint16, payload []byte, tail int, timeo
 		return reply{}, connectionError("not connected")
 	}
 	p := c.s.encodeRequest(function, payload, tail)
-	if err := c.conn.send(p.frame); err != nil {
+	if err := c.sendFrame(p.frame); err != nil {
 		c.closeTransport()
 		return reply{}, err
 	}
@@ -365,9 +426,13 @@ func (c *Client) exchangeLocked(function uint16, payload []byte, tail int, timeo
 	if h.Function == FunctionError {
 		return r, errGenericErrorReply
 	}
-	if c.s.sessionKey != nil {
+	if c.s.usesIntegrityID() {
 		var fill int
-		r.integrity, fill = responseIntegrity(c.opts.Emulator, c.s.family, function)
+		if c.s.sessionKey != nil {
+			r.integrity, fill = responseIntegrity(c.opts.Emulator, c.s.family, function)
+		} else {
+			r.integrity, fill = tlsResponseIntegrity(function)
+		}
 		if r.body, err = stripIntegrity(r.integrity, fill, raw); err != nil {
 			c.closeTransport()
 			return reply{}, err
@@ -385,6 +450,7 @@ func (c *Client) exchange(function uint16, payload []byte, tail int) (reply, err
 }
 
 func (c *Client) closeTransport() {
+	c.tls = nil
 	if c.conn != nil {
 		_ = c.conn.close()
 		c.conn = nil
@@ -401,7 +467,7 @@ func (c *Client) Close() error {
 		return nil
 	}
 	_ = c.conn.conn.SetWriteDeadline(time.Now().Add(time.Second))
-	_ = c.conn.send(c.s.encodeDeleteSession())
+	_ = c.sendFrame(c.s.encodeDeleteSession())
 	c.closeTransport()
 	return nil
 }
@@ -587,7 +653,7 @@ func (c *Client) Explore(object uint32, attributes []uint32) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
-	return exploreItems(r.body, c.opts.ExploreHeader, c.s.sessionKey != nil)
+	return exploreItems(r.body, c.opts.ExploreHeader, c.s.usesIntegrityID())
 }
 
 // exploreItems decodes the trees of an EXPLORE reply. A controller follows the return

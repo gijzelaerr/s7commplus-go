@@ -30,6 +30,10 @@ type requestCase struct {
 	Print      string      `json:"fingerprint"`
 	Blob       string      `json:"blob"`
 	SessionKey string      `json:"session_key"`
+	Password   string      `json:"password"`
+	Username   string      `json:"username"`
+	Challenge  string      `json:"challenge"`
+	OMS        string      `json:"oms"`
 }
 
 func mustHex(t *testing.T, s string) []byte {
@@ -100,6 +104,23 @@ func TestRequestsMatchPython(t *testing.T) {
 				got = buildActivationPayload(tc.Session, tc.Sequence)
 			case "legitimation":
 				got = buildLegitimationPayload(tc.Session, mustHex(t, tc.Blob))
+			case "init ssl":
+				var s session
+				got = s.encodeInitSSL().frame
+			case "tls challenge read":
+				got = buildGetVarSubstreamedPayload(tc.Session, IDServerSessionRequest, false)
+			case "legacy legitimation":
+				answer, err := LegacyLegitimationResponse(tc.Password, mustHex(t, tc.Challenge))
+				if err != nil {
+					t.Fatal(err)
+				}
+				got = buildLegacyLegitimationPayload(tc.Session, answer)
+			case "new legitimation user=", "new legitimation user=admin":
+				answer, err := NewLegitimationResponse(tc.Password, tc.Username, mustHex(t, tc.Challenge), mustHex(t, tc.OMS))
+				if err != nil {
+					t.Fatal(err)
+				}
+				got = buildNewLegitimationPayload(tc.Session, answer)
 			default:
 				switch {
 				case strings.HasPrefix(tc.Name, "security key "):
@@ -131,7 +152,7 @@ func TestRequestsMatchPython(t *testing.T) {
 			}
 		})
 	}
-	if seen < 23 {
+	if seen < 28 {
 		t.Errorf("only %d request cases ran", seen)
 	}
 }

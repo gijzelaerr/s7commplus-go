@@ -18,6 +18,7 @@ from s7commplus._handshake import (
     _build_v1_legitimation_payload,
     _encode_security_key_struct,
 )
+from s7commplus.legitimation import build_legacy_response, build_new_response
 from s7commplus.v1_session_key.keys import KeyFamily, get_public_key
 from s7commplus.connection import S7CommPlusConnection
 from s7commplus.protocol import DataType, ProtocolVersion
@@ -86,6 +87,21 @@ def cases() -> list[dict[str, object]]:
             session=0x70000123, sequence=4, fingerprint=fingerprint,
         )
     add("activation", _build_session_activate_payload(0x70000123, 3), session=0x70000123, sequence=3)
+    conn._sequence_number = 0
+    add("init ssl", conn._encode_init_ssl().frame)
+    conn._session_id = 0x70000123
+    add("tls challenge read", conn._legitimation_challenge_payload(), session=0x70000123)
+    challenge = bytes(range(100, 120))
+    oms = bytes(range(32))
+    legacy = build_legacy_response("sécret", challenge)
+    add("legacy legitimation", conn._legacy_legitimation_payload(legacy), session=0x70000123, password="sécret", challenge=challenge.hex())
+    for user in ("", "admin"):
+        answer = build_new_response("sécret", challenge, oms, user)
+        add(
+            f"new legitimation user={user}",
+            conn._new_legitimation_payload(answer),
+            session=0x70000123, password="sécret", username=user, challenge=challenge.hex(), oms=oms.hex(),
+        )
     add("legitimation", _build_v1_legitimation_payload(0x70000123, 5, bytes(range(248)), KeyFamily.S7_1500), session=0x70000123, blob=bytes(range(248)).hex())
     return out
 

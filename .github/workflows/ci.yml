@@ -74,3 +74,5 @@ jobs:
           diff -u --strip-trailing-cr testdata/requests.json requests.json
       - name: The Go CLI against the emulator
         run: python integration/run.py
+      - name: The Go CLI over TLS against the emulator
+        run: python integration/tls.py

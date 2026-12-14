@@ -18,6 +18,9 @@ var (
 	ErrTimeout = errors.New("s7commplus: timeout")
 	// ErrAuthentication: the PLC refused the password.
 	ErrAuthentication = errors.New("s7commplus: authentication error")
+	// ErrCertificate: the PLC's TLS certificate failed verification or its pin, or the
+	// TLS options name no way to check it.
+	ErrCertificate = errors.New("s7commplus: certificate error")
 	// ErrPLC: the PLC answered with an error for a request or an item.
 	ErrPLC = errors.New("s7commplus: PLC error")
 )

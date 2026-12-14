@@ -5,13 +5,15 @@ S7-1500), using only the standard library. Its codecs are
 checked against the [lean-s7commplus](https://github.com/gijzelaerr/lean-s7commplus)
 conformance corpus, the language-neutral cases generated from the Lean model.
 
-**Status:** early. Plain (V1, no TLS) sessions work against the Python s7commplus
-emulator: reading and writing data blocks and the I, Q and M areas by byte range or by
-LID path, multi-item reads and writes split over several requests, listing the data
-blocks and reading the CPU state. V1 SessionKey sessions, TLS (V2/V3), password
-legitimation, symbolic tags and subscriptions are not there yet, so most real S7-1200
-and S7-1500 controllers cannot be reached with it today. Do not connect this to
-production equipment: test only against an isolated, non-safety-critical controller.
+**Status:** early. It works against the Python s7commplus emulator in plain V1 sessions,
+V1 SessionKey sessions (S7-1500 and S7-1200 key families, with password legitimation)
+and TLS sessions (InitSSL and TLS inside COTP, certificate pinning or CA verification,
+legacy and new password legitimation with the OMS exporter secret): reading and writing
+data blocks and the I, Q and M areas by byte range or by LID path, multi-item reads and
+writes split over several requests, listing the data blocks and reading the CPU state.
+Symbolic tags, SessionKey renewal and subscriptions are not there yet, and nothing has
+been run against a real controller. Do not connect this to production equipment: test
+only against an isolated, non-safety-critical controller.
 
 ```go
 client, err := s7commplus.DialHostPort(ctx, "192.168.1.10", 102, nil)
@@ -27,8 +29,23 @@ results, err := client.ReadMulti([]s7commplus.Address{
 })
 ```
 
+Over TLS, check the PLC certificate by its SHA-256 fingerprint (a self-signed PLC
+certificate), against a CA (`TLSRootCAs`, which also checks the host name), or both;
+a password legitimates the session in the exchange the firmware expects:
+
+```go
+client, err := s7commplus.DialHostPort(ctx, "192.168.1.10", 102, &s7commplus.Options{
+	TLS:                true,
+	TLSCertFingerprint: fingerprint, // 32 bytes
+	Password:           password,
+})
+```
+
+A PLC that asks for a V1 SessionKey session (S7-1200 and S7-1500 without TLS) gets one
+automatically; `Options.Password` then runs its password legitimation.
+
 Errors match `ErrConnection`, `ErrProtocol`, `ErrTimeout`, `ErrIntegrity`,
-`ErrAuthentication` or `ErrPLC` with `errors.Is`. A PLC error for a request or an item
+`ErrAuthentication`, `ErrCertificate` or `ErrPLC` with `errors.Is`. A PLC error for a request or an item
 leaves the session open; any other failure closes it.
 
 ## Build and test
@@ -38,13 +55,18 @@ go test ./...
 go build ./cmd/s7commplus-cli ./cmd/s7commplus-decode-oracle
 python -m pip install "s7commplus @ git+https://github.com/gijzelaerr/s7commplus@$(cat S7COMMPLUS_PIN)"
 python integration/run.py
+python integration/tls.py
 ```
 
 `cmd/s7commplus-cli` has the commands and the output of lean-s7commplus's
 `lean-s7commplus-cli` (`read`, `write`, `browse`, `cpu-state`, `read-lids`,
 `read-multi`, `write-multi`, `read-lids-multi`, `write-lids-multi` so far), and
 `integration/run.py` runs the same checks as lean-s7commplus's against the Python
-emulator, with whole replies and with replies split into 8-byte fragments.
+emulator, with whole replies, with replies split into 8-byte fragments and in SessionKey
+sessions of both key families. `integration/tls.py` runs lean-s7commplus's TLS checks:
+the CLI's `--pin`, `--insecure` and `--tls-ca` against the emulator with TLS, and
+`--password`/`--user` against an emulator that checks each legitimation answer byte for
+byte against the Python client's.
 `testdata/requests.json` holds request bytes the pinned Python client builds
 (`integration/request_vectors.py`); the Go builders must match them byte for byte.
 
@@ -64,4 +86,5 @@ s7commplus until each is fixed.
 ## Licence
 
 MIT. Code derived from Python s7commplus keeps its attribution; the V1 SessionKey
-code, when added, derives from HarpoS7 (MIT) and will carry its notice.
+code in `sessionkey/` derives from HarpoS7 (MIT) and carries its notice
+(`sessionkey/LICENSE-HarpoS7`).
