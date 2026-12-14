@@ -25,7 +25,9 @@ func TestDataBlockKind(t *testing.T) {
 }
 
 func TestBlockOwnAttributes(t *testing.T) {
-	u := func(v uint64) Value { return Value{Kind: KindScalar, Datatype: TypeUDInt, Raw: []byte{0, 0, 0, byte(v)}} }
+	u := func(v uint64) Value {
+		return Value{Kind: KindScalar, Datatype: TypeUDInt, Raw: []byte{0, 0, 0, byte(v)}}
+	}
 	items := []Item{
 		{Kind: ItemObjectStart, RelationID: 1},
 		{Kind: ItemObjectEnd},

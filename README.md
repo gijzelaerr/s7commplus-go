@@ -12,7 +12,8 @@ legacy and new password legitimation with the OMS exporter secret): reading and 
 data blocks and the I, Q and M areas by byte range or by LID path, multi-item reads and
 writes split over several requests, symbolic tags by name (Block.Member[index], resolved
 from the PLC's type information), listing the data blocks and every tag, and reading the
-CPU state. Block properties work too. SessionKey renewal and subscriptions are not there yet, and nothing has
+CPU state. Block properties work too, and SessionKey sessions renew their key every 25 minutes
+(`Options.SessionKeyRenewal`). Subscriptions and alarms are not there yet, and nothing has
 been run against a real controller. Do not connect this to production equipment: test
 only against an isolated, non-safety-critical controller.
 
@@ -44,6 +45,7 @@ client, err := s7commplus.DialHostPort(ctx, "192.168.1.10", 102, &s7commplus.Opt
 
 A PLC that asks for a V1 SessionKey session (S7-1200 and S7-1500 without TLS) gets one
 automatically; `Options.Password` then runs its password legitimation.
+`RenewSessionKey` renews its key on demand.
 
 Errors match `ErrConnection`, `ErrProtocol`, `ErrTimeout`, `ErrIntegrity`,
 `ErrAuthentication`, `ErrCertificate` or `ErrPLC` with `errors.Is`. A PLC error for a request or an item

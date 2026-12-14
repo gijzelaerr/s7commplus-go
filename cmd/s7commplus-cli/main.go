@@ -2,7 +2,7 @@
 // of lean-s7commplus's lean-s7commplus-cli, so that the same integration tests drive both:
 //
 //	s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N]
-//	    [--sessionkey] [--test-key2 HEX]
+//	    [--sessionkey] [--test-key2 HEX] [--renew]
 //	    [--pin SHA256HEX | --insecure | --tls-ca PEM] [--tls-cert PEM --tls-key PEM]
 //	    [--password PW [--user NAME]] HOST PORT COMMAND...
 //
@@ -33,7 +33,7 @@
 // A V1 SessionKey session starts whenever the PLC asks for one; --sessionkey is accepted
 // for lean-s7commplus-cli's command lines. --test-key2 HEX uses that key2 instead of a
 // random one, so the session key matches the one an emulator holds, and --password PW
-// legitimates the session.
+// legitimates the session. --renew renews the session key once after connecting.
 //
 // --pin, --insecure and --tls-ca run the session over TLS, as lean-s7commplus-tls-cli
 // does: --pin checks the SHA-256 fingerprint of the PLC certificate (colons allowed),
@@ -60,7 +60,7 @@ import (
 	s7 "github.com/gijzelaerr/s7commplus-go"
 )
 
-const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] [--sessionkey] [--test-key2 HEX] " +
+const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] [--sessionkey] [--test-key2 HEX] [--renew] " +
 	"[--pin SHA256HEX | --insecure | --tls-ca PEM] [--tls-cert PEM --tls-key PEM] [--password PW [--user NAME]] HOST PORT " +
 	"(read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
 	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
@@ -125,6 +125,7 @@ func run(args []string) (int, error) {
 	}
 	opts := &s7.Options{Limits: s7.Limits{MaxItems: limit(maxItems), MaxRequestBytes: limit(maxBytes)}, Emulator: emulator}
 	var user, certFile, keyFile string
+	renew := false
 	hasPassword, hasUser := false, false
 	for len(rest) > 0 && strings.HasPrefix(rest[0], "--") {
 		switch {
@@ -159,6 +160,9 @@ func run(args []string) (int, error) {
 		case rest[0] == "--user" && len(rest) > 1 && !hasUser:
 			user, hasUser = rest[1], true
 			rest = rest[2:]
+		case rest[0] == "--renew":
+			renew = true
+			rest = rest[1:]
 		case rest[0] == "--sessionkey":
 			// SessionKey sessions start whenever the PLC asks for one.
 			rest = rest[1:]
@@ -214,6 +218,11 @@ func run(args []string) (int, error) {
 		return 1, err
 	}
 	defer client.Close()
+	if renew {
+		if err := client.RenewSessionKey(); err != nil {
+			return 1, err
+		}
+	}
 	if opts.TLS {
 		fmt.Fprintf(os.Stderr, "connected over %s\n", client.TLSVersion())
 		if password != "" {

@@ -57,6 +57,10 @@ type Options struct {
 	// their IntegrityIds differently from a controller of the same key family
 	// (lean-s7commplus responseIntegrity) and whose EXPLORE replies have no ExploreId.
 	Emulator bool
+	// SessionKeyRenewal is how often a V1 SessionKey session of an S7-1200 or S7-1500
+	// renews its key; zero means DefaultSessionKeyRenewal, a negative value turns the
+	// renewal off (the PLC then ends the session when the key expires).
+	SessionKeyRenewal time.Duration
 	// TestKey2 replaces the random key2 of the SessionKey blob, so that the session key
 	// matches one an emulator was configured with. Never set it against a PLC.
 	TestKey2 []byte
@@ -116,6 +120,11 @@ type Client struct {
 	// Legitimation is what the password legitimation of a TLS session did at Dial, if
 	// it ran.
 	legitimation *LegitimationReport
+
+	// peer is the address dialled, for remembering PLCs that refuse renewals.
+	peer       string
+	renewTimer *time.Timer
+	renewErr   error
 }
 
 // Dial connects to the PLC at address (host:port; the S7CommPlus port is 102) and sets
@@ -133,7 +142,7 @@ func Dial(ctx context.Context, address string, opts *Options) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{opts: o, conn: conn}
+	c := &Client{opts: o, conn: conn, peer: address}
 	c.stream = &pduStream{source: conn}
 	if o.TLS {
 		host, _, err := net.SplitHostPort(address)
@@ -149,6 +158,9 @@ func Dial(ctx context.Context, address string, opts *Options) (*Client, error) {
 		c.closeTransport()
 		return nil, err
 	}
+	c.mu.Lock()
+	c.scheduleRenewal()
+	c.mu.Unlock()
 	return c, nil
 }
 
@@ -450,6 +462,10 @@ func (c *Client) exchange(function uint16, payload []byte, tail int) (reply, err
 }
 
 func (c *Client) closeTransport() {
+	if c.renewTimer != nil {
+		c.renewTimer.Stop()
+		c.renewTimer = nil
+	}
 	c.tls = nil
 	if c.conn != nil {
 		_ = c.conn.close()

@@ -166,6 +166,16 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
                 capture_output=True, text=True, timeout=60, check=False,
             )
             expect(unkeyed.returncode != 0, f"a session key the emulator does not hold is refused: {unkeyed.stderr.strip()!r}")
+            # The emulator answers the renewal's SecurityKey write with a generic error
+            # frame; the client refuses it and closes, as the Lean client does.
+            renewed = subprocess.run(
+                [str(CLI), "--emulator", "--test-key2", KEY2.hex(), "--renew", "127.0.0.1", str(port), "read", "1", "0", "4"],
+                capture_output=True, text=True, timeout=60, check=False,
+            )
+            expect(
+                renewed.returncode != 0 and "did not accept the renewed SessionKey" in renewed.stderr,
+                f"renewal against the emulator is refused: {renewed.stderr.strip()!r}",
+            )
 
         missing = cli(port, "read", "99", "0", "1")
         expect(missing.returncode != 0, f"read of a missing DB fails: {missing.stderr.strip()!r}")
