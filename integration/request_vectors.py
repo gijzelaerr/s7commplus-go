@@ -10,7 +10,15 @@ import json
 import sys
 
 from s7commplus import client as c
-from s7commplus._handshake import _build_get_var_substreamed_payload, _build_session_setup_frame
+from s7commplus._handshake import (
+    _build_get_var_substreamed_payload,
+    _build_session_activate_payload,
+    _build_session_setup_frame,
+    _build_v1_get_var_substreamed_payload,
+    _build_v1_legitimation_payload,
+    _encode_security_key_struct,
+)
+from s7commplus.v1_session_key.keys import KeyFamily, get_public_key
 from s7commplus.connection import S7CommPlusConnection
 from s7commplus.protocol import DataType, ProtocolVersion
 
@@ -62,6 +70,23 @@ def cases() -> list[dict[str, object]]:
     conn._protocol_version = V1
     conn._sequence_number = 9
     add("delete session", conn._encode_delete_session(), session=0x70000123, sequence=9)
+    blob = bytes(range(180))
+    session_key = bytes(range(50, 74))
+    for family, fingerprint in ((KeyFamily.S7_1500, "00:0448ACCBD5A0BFD2"), (KeyFamily.S7_1200, "01:BD426B091F08731A")):
+        security_key = _encode_security_key_struct(get_public_key(fingerprint), family, blob, session_key)
+        add(f"security key {fingerprint}", security_key, fingerprint=fingerprint, blob=blob.hex(), session_key=session_key.hex())
+        add(
+            f"keyed session setup {fingerprint}",
+            _build_session_setup_frame(0x70000123, 1, SSV, V1, security_key),
+            session=0x70000123, sequence=1, ssv=SSV.hex(), fingerprint=fingerprint, blob=blob.hex(), session_key=session_key.hex(),
+        )
+        add(
+            f"challenge read {fingerprint}",
+            _build_v1_get_var_substreamed_payload(family, 0x70000123, 303, 4),
+            session=0x70000123, sequence=4, fingerprint=fingerprint,
+        )
+    add("activation", _build_session_activate_payload(0x70000123, 3), session=0x70000123, sequence=3)
+    add("legitimation", _build_v1_legitimation_payload(0x70000123, 5, bytes(range(248)), KeyFamily.S7_1500), session=0x70000123, blob=bytes(range(248)).hex())
     return out
 
 

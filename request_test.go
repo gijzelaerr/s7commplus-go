@@ -5,7 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
+
+	"github.com/gijzelaerr/s7commplus-go/sessionkey"
 )
 
 // requestCase is one entry of testdata/requests.json, written by
@@ -24,6 +27,9 @@ type requestCase struct {
 	Session    uint32      `json:"session"`
 	Sequence   uint16      `json:"sequence"`
 	SSV        string      `json:"ssv"`
+	Print      string      `json:"fingerprint"`
+	Blob       string      `json:"blob"`
+	SessionKey string      `json:"session_key"`
 }
 
 func mustHex(t *testing.T, s string) []byte {
@@ -90,8 +96,34 @@ func TestRequestsMatchPython(t *testing.T) {
 			case "delete session":
 				s := session{id: tc.Session, sequence: tc.Sequence, version: VersionV1}
 				got = s.encodeDeleteSession()
+			case "activation":
+				got = buildActivationPayload(tc.Session, tc.Sequence)
+			case "legitimation":
+				got = buildLegitimationPayload(tc.Session, mustHex(t, tc.Blob))
 			default:
-				t.Fatalf("no Go builder for case %q", tc.Name)
+				switch {
+				case strings.HasPrefix(tc.Name, "security key "):
+					pk, family, err := sessionkey.PublicKey(tc.Print)
+					if err != nil {
+						t.Fatal(err)
+					}
+					got = encodeSecurityKey(pk, family, mustHex(t, tc.Blob), mustHex(t, tc.SessionKey))
+				case strings.HasPrefix(tc.Name, "keyed session setup "):
+					pk, family, err := sessionkey.PublicKey(tc.Print)
+					if err != nil {
+						t.Fatal(err)
+					}
+					s := session{id: tc.Session, sequence: tc.Sequence, version: VersionV1, serverSessionVersion: mustHex(t, tc.SSV)}
+					got = s.encodeSessionSetup(encodeSecurityKey(pk, family, mustHex(t, tc.Blob), mustHex(t, tc.SessionKey))).frame
+				case strings.HasPrefix(tc.Name, "challenge read "):
+					_, family, err := sessionkey.PublicKey(tc.Print)
+					if err != nil {
+						t.Fatal(err)
+					}
+					got, _ = buildChallengeReadPayload(family, tc.Session, tc.Sequence)
+				default:
+					t.Fatalf("no Go builder for case %q", tc.Name)
+				}
 			}
 			seen++
 			if want := mustHex(t, tc.Hex); !bytes.Equal(got, want) {
@@ -99,7 +131,7 @@ func TestRequestsMatchPython(t *testing.T) {
 			}
 		})
 	}
-	if seen < 15 {
+	if seen < 23 {
 		t.Errorf("only %d request cases ran", seen)
 	}
 }

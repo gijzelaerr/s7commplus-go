@@ -1,7 +1,8 @@
 // Command s7commplus-cli is a command-line S7CommPlus client with the commands and output
 // of lean-s7commplus's lean-s7commplus-cli, so that the same integration tests drive both:
 //
-//	s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] HOST PORT COMMAND...
+//	s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N]
+//	    [--sessionkey] [--test-key2 HEX] [--password PW] HOST PORT COMMAND...
 //
 //	read DB START SIZE                 the bytes as hex
 //	write DB START HEX
@@ -18,7 +19,13 @@
 // each value as a BLOB), or "error 0xCODE" with the PLC's error for that item; they exit
 // 0 when some items fail. --max-items and --max-request-bytes set the batch limits
 // (defaults 50 and 900; 0 turns a limit off). --emulator says the peer is the s7commplus
-// emulator, whose EXPLORE replies have no ExploreId before the objects.
+// emulator, whose EXPLORE replies have no ExploreId before the objects and whose
+// SessionKey replies place their IntegrityIds differently from a controller's.
+//
+// A V1 SessionKey session starts whenever the PLC asks for one; --sessionkey is accepted
+// for lean-s7commplus-cli's command lines. --test-key2 HEX uses that key2 instead of a
+// random one, so the session key matches the one an emulator holds, and --password PW
+// legitimates the session.
 //
 // Areas and LIDs are decimal or 0x hex; a data block's area is 0x8A0E0000 plus its
 // number, I, Q and M are 80, 81 and 82. Codes print as 0x and upper-case hex.
@@ -36,7 +43,7 @@ import (
 	s7 "github.com/gijzelaerr/s7commplus-go"
 )
 
-const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] HOST PORT " +
+const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] [--sessionkey] [--test-key2 HEX] [--password PW] HOST PORT " +
 	"(read DB START SIZE | write DB START HEX | browse | cpu-state | read-lids AREA LID... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
 	"write-lids-multi AREA:LID:LID=HEX...)"
@@ -97,8 +104,25 @@ func run(args []string) (int, error) {
 	if err != nil {
 		return 2, err
 	}
-	if len(rest) > 0 && strings.HasPrefix(rest[0], "--") {
-		return 2, fmt.Errorf("%s is not supported yet", rest[0])
+	opts := &s7.Options{Limits: s7.Limits{MaxItems: limit(maxItems), MaxRequestBytes: limit(maxBytes)}, Emulator: emulator}
+	for len(rest) > 0 && strings.HasPrefix(rest[0], "--") {
+		switch {
+		case rest[0] == "--sessionkey":
+			// SessionKey sessions start whenever the PLC asks for one.
+			rest = rest[1:]
+		case rest[0] == "--test-key2" && len(rest) > 1:
+			key2, err := parseHex(rest[1])
+			if err != nil || len(key2) != 24 {
+				return 2, errUsage
+			}
+			opts.TestKey2 = key2
+			rest = rest[2:]
+		case rest[0] == "--password" && len(rest) > 1:
+			opts.Password = rest[1]
+			rest = rest[2:]
+		default:
+			return 2, fmt.Errorf("%s is not supported", rest[0])
+		}
 	}
 	if len(rest) < 3 {
 		return 2, errUsage
@@ -110,11 +134,6 @@ func run(args []string) (int, error) {
 	cmd, err := parseCommand(rest[2:])
 	if err != nil {
 		return 2, err
-	}
-	opts := &s7.Options{Limits: s7.Limits{MaxItems: limit(maxItems), MaxRequestBytes: limit(maxBytes)}}
-	if emulator {
-		no := false
-		opts.ExploreHeader = &no
 	}
 	client, err := s7.DialHostPort(context.Background(), rest[0], int(port), opts)
 	if err != nil {

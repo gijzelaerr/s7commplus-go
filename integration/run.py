@@ -2,8 +2,13 @@
 
 Builds cmd/s7commplus-cli, starts integration/emulator.py, runs the CLI against it and
 checks each result against the emulator's data and against the Python client, with
-whole replies and with replies split into 8-byte fragments. The checks follow
-lean-s7commplus integration/run.py, whose CLI has the same commands and output.
+whole replies, with replies split into 8-byte fragments, and in V1 SessionKey sessions
+with split replies and a key of family 01, then of family 00. The checks follow
+lean-s7commplus integration/run.py, whose CLI has the same commands and output. In the
+SessionKey passes both clients get key2 instead of drawing it, so that the session key
+they derive from it and the emulator's challenge is the one the emulator holds; the
+emulator cannot decrypt the blob and accepts any legitimation answer, which the
+known-answer tests check instead.
 
 usage: run.py
 """
@@ -16,14 +21,36 @@ from pathlib import Path
 
 from s7commplus import Client
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from sessionkey_emulator import KEY2, SESSION_KEY
+
 ROOT = Path(__file__).resolve().parent.parent
 CLI = Path(tempfile.mkdtemp()) / ("s7commplus-cli.exe" if os.name == "nt" else "s7commplus-cli")
 
 
-def cli(port: int, *args: str) -> subprocess.CompletedProcess[str]:
+KEYED = False
+PASSWORD = "secret"
+
+
+def cli(port: int, *args: str, emulator: bool = True) -> subprocess.CompletedProcess[str]:
+    prefix = ["--emulator"] if emulator else []
+    if KEYED:
+        prefix += ["--test-key2", KEY2.hex(), "--password", PASSWORD]
     return subprocess.run(
-        [str(CLI), "--emulator", "127.0.0.1", str(port), *args], capture_output=True, text=True, timeout=60, check=False
+        [str(CLI), *prefix, "127.0.0.1", str(port), *args], capture_output=True, text=True, timeout=60, check=False
     )
+
+
+def patch_python_authenticator() -> None:
+    """Give the Python client key2; it builds the blob and derives the session key."""
+    from s7commplus.v1_session_key.real_plc import authenticator
+
+    original = authenticator.RealPlcAuthenticator.__init__
+
+    def with_key2(self: authenticator.RealPlcAuthenticator, key1: bytes | None = None, key2: bytes | None = None) -> None:
+        original(self, key1, KEY2)
+
+    authenticator.RealPlcAuthenticator.__init__ = with_key2  # type: ignore[method-assign]
 
 
 def expect(condition: bool, message: str) -> None:
@@ -32,9 +59,11 @@ def expect(condition: bool, message: str) -> None:
     print(f"ok: {message}")
 
 
-def run_checks(max_response_pdu: int | None) -> None:
-    arguments = [] if max_response_pdu is None else [str(max_response_pdu)]
-    print(f"emulator max_response_pdu={max_response_pdu}")
+def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
+    global KEYED
+    KEYED = sessionkey
+    arguments = ([] if max_response_pdu is None else [str(max_response_pdu)]) + (["--sessionkey"] if sessionkey else [])
+    print(f"emulator max_response_pdu={max_response_pdu} sessionkey={sessionkey}")
     emulator = subprocess.Popen(
         [sys.executable, str(ROOT / "integration" / "emulator.py"), *arguments],
         stdin=subprocess.PIPE,
@@ -112,6 +141,15 @@ def run_checks(max_response_pdu: int | None) -> None:
         state = cli(port, "cpu-state")
         expect(state.returncode == 0 and state.stdout.strip() == "RUN", f"cpu-state: {state.stdout!r} {state.stderr!r}")
 
+        if sessionkey:
+            # Without key2 the Go client derives a session key the emulator does not
+            # hold, so the emulator refuses its first keyed request: the session is keyed.
+            unkeyed = subprocess.run(
+                [str(CLI), "--emulator", "127.0.0.1", str(port), "read", "1", "0", "4"],
+                capture_output=True, text=True, timeout=60, check=False,
+            )
+            expect(unkeyed.returncode != 0, f"a session key the emulator does not hold is refused: {unkeyed.stderr.strip()!r}")
+
         missing = cli(port, "read", "99", "0", "1")
         expect(missing.returncode != 0, f"read of a missing DB fails: {missing.stderr.strip()!r}")
 
@@ -119,7 +157,9 @@ def run_checks(max_response_pdu: int | None) -> None:
         go_multi = [line.split()[0] for line in again.stdout.splitlines()]
         # Differential: the Python client sees the same data the Go client wrote.
         client = Client()
-        client.connect("127.0.0.1", port=port)
+        client.connect("127.0.0.1", port=port, password=PASSWORD if sessionkey else None)
+        if sessionkey:
+            expect(client._connection._session_key == SESSION_KEY, "Python client runs a SessionKey session")
         try:
             expect(client.db_read(1, 0, 4).hex() == after.stdout.strip(), "Python client agrees on DB1.0..4")
             ranges = [tuple(int(part) for part in item.split(":")) for item in multi_items]
@@ -136,10 +176,72 @@ def run_checks(max_response_pdu: int | None) -> None:
         emulator.wait(timeout=30)
 
 
+def run_family00_checks() -> None:
+    """A SessionKey session with a key of family 00 (S7-1500), split replies.
+
+    The emulator ends its family-00 read, write and SetVariable replies as a CPU 1512SP
+    F-1 PN does, so the controller profile (no --emulator) reads and writes too; only its
+    EXPLORE reply, without an ExploreId, needs --emulator.
+    """
+    global KEYED
+    KEYED = True
+    print("emulator max_response_pdu=8 sessionkey=True family=00")
+    emulator = subprocess.Popen(
+        [sys.executable, str(ROOT / "integration" / "emulator.py"), "8", "--sessionkey", "--family00"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert emulator.stdout is not None
+        port = int(emulator.stdout.readline())
+        read = cli(port, "read", "1", "2", "4")
+        expect(read.returncode == 0 and read.stdout.strip() == "02030405", f"family 00: read DB1.2..6: {read.stdout!r} {read.stderr!r}")
+        write = cli(port, "write", "1", "0", "aabb")
+        expect(write.returncode == 0, f"family 00: write DB1.0..2: {write.stderr!r}")
+        after = cli(port, "read", "1", "0", "4")
+        expect(after.stdout.strip() == "aabb0203", f"family 00: read after write: {after.stdout!r}")
+        multi = cli(port, "--max-items", "1", "read-multi", "1:0:2", "99:0:1", "7:0:4")
+        lines = multi.stdout.splitlines()
+        expect(
+            multi.returncode == 0 and len(lines) == 3 and lines[0] == "aabb" and lines[1].startswith("error ") and lines[2] == "00000000",
+            f"family 00: read-multi: {multi.stdout!r} {multi.stderr!r}",
+        )
+        written = cli(port, "--max-items", "1", "write-multi", "7:0:0102", "7:2:0304")
+        expect(written.returncode == 0 and written.stdout.split() == ["ok", "ok"], f"family 00: write-multi: {written.stdout!r} {written.stderr!r}")
+        browse = cli(port, "browse")
+        expect(browse.returncode == 0 and browse.stdout.split("\n")[:2] == ["1 DB1", "7 DB7"], f"family 00: browse: {browse.stdout!r} {browse.stderr!r}")
+        state = cli(port, "cpu-state")
+        expect(state.returncode == 0 and state.stdout.strip() == "RUN", f"family 00: cpu-state: {state.stdout!r} {state.stderr!r}")
+
+        read = cli(port, "read", "7", "0", "4", emulator=False)
+        expect(read.returncode == 0 and read.stdout.strip() == "01020304", f"family 00, controller profile: read: {read.stdout!r} {read.stderr!r}")
+        write = cli(port, "write", "7", "0", "0a0b", emulator=False)
+        expect(write.returncode == 0, f"family 00, controller profile: write: {write.stderr!r}")
+
+        client = Client()
+        client.connect("127.0.0.1", port=port, password=PASSWORD)
+        try:
+            expect(client._connection._session_key == SESSION_KEY, "family 00: Python client runs a SessionKey session")
+            expect(client.db_read(7, 0, 4).hex() == "0a0b0304", "family 00: Python client reads the Go client's write")
+            client.db_write(7, 0, b"\x05\x06")
+        finally:
+            client.disconnect()
+        mine = cli(port, "read", "7", "0", "2")
+        expect(mine.stdout.strip() == "0506", f"family 00: Go client reads the Python client's write: {mine.stdout!r}")
+    finally:
+        if emulator.stdin is not None:
+            emulator.stdin.close()
+        emulator.wait(timeout=30)
+
+
 def main() -> None:
     subprocess.run(["go", "build", "-o", str(CLI), "./cmd/s7commplus-cli"], cwd=ROOT, check=True)
     run_checks(None)
     run_checks(8)
+    patch_python_authenticator()
+    run_checks(8, sessionkey=True)
+    run_family00_checks()
     print("integration: all checks passed")
 
 

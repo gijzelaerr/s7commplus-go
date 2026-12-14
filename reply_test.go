@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/gijzelaerr/s7commplus-go/vlq"
 )
 
 func TestReadReply(t *testing.T) {
@@ -63,21 +65,21 @@ func TestReadReplyMalformed(t *testing.T) {
 }
 
 func TestWriteReply(t *testing.T) {
-	errs, err := decodeWriteReply(mustHex(t, "00"), 2, "write")
+	errs, err := decodeWriteReply(mustHex(t, "00"), 2, false)
 	if err != nil || len(errs) != 0 {
 		t.Errorf("rv 0: %v %v", errs, err)
 	}
 	// SERVICE_EXECUTED_WITH_PARTIAL_ERROR lists item 2
-	errs, err = decodeWriteReply(mustHex(t, "13"+"02"+"828204"+"00"), 3, "write")
+	errs, err = decodeWriteReply(mustHex(t, "13"+"02"+"828204"+"00"), 3, false)
 	if err != nil || len(errs) != 1 || errs[2] != 0x8104 {
 		t.Errorf("partial: %v %v", errs, err)
 	}
 	// any other return value refuses each item
-	errs, err = decodeWriteReply(mustHex(t, "828204"), 2, "write")
+	errs, err = decodeWriteReply(mustHex(t, "828204"), 2, false)
 	if err != nil || len(errs) != 2 || errs[1] != 0x8104 || errs[2] != 0x8104 {
 		t.Errorf("whole: %v %v", errs, err)
 	}
-	if _, err := decodeWriteReply(mustHex(t, "00"+"05"+"01"+"00"), 2, "write"); err == nil {
+	if _, err := decodeWriteReply(mustHex(t, "00"+"05"+"01"+"00"), 2, false); err == nil {
 		t.Error("an error for item 5 of 2 was accepted")
 	}
 }
@@ -145,7 +147,7 @@ func FuzzReplies(f *testing.F) {
 		if r, err := decodeReadReply(data); err == nil {
 			_, _ = r.results(3, "read")
 		}
-		_, _ = decodeWriteReply(data, 3, "write")
+		_, _ = decodeWriteReply(data, 3, false)
 		_, _ = DecodeTrees(data)
 		if items, err := exploreItems(data, nil, false); err == nil {
 			collectDataBlocks(items)
@@ -167,4 +169,48 @@ func mustHexF(s string) []byte {
 		panic(err)
 	}
 	return b
+}
+
+func TestStripIntegrity(t *testing.T) {
+	cases := []struct {
+		kind replyIntegrity
+		fill int
+		in   string
+		want string
+		ok   bool
+	}{
+		{integrityLeading, 0, "0500aabb", "00aabb", true},
+		{integrityLeading, 0, "8105" + "00", "00", true},
+		{integrityTrailing, 4, "00" + "0100140002aabb00" + "00" + "8105" + "00000000", "000100140002aabb0000", true},
+		{integrityTrailing, 0, "000000" + "02", "000000", true},
+		{integrityTrailing, 4, "000500000000", "00", true},
+		{integrityTrailing, 4, "000500000001", "", false}, // fill not zero
+		{integrityTrailing, 4, "00000000", "", false},     // no room for an id
+		{integrityTrailing, 0, "0081", "", false},         // ends inside a VLQ
+		{integrityAfterBody, 0, "0014" + "00000000", "001400000000", true},
+	}
+	for _, c := range cases {
+		got, err := stripIntegrity(c.kind, c.fill, mustHex(t, c.in))
+		if (err == nil) != c.ok || (c.ok && hex.EncodeToString(got) != c.want) {
+			t.Errorf("%d %s: %x %v", c.kind, c.in, got, err)
+		}
+	}
+}
+
+func TestLegitimationReply(t *testing.T) {
+	// leading IntegrityId 5, return value 0
+	if err := checkLegitimationReply(mustHex(t, "00"), mustHex(t, "0500")); err != nil {
+		t.Errorf("accepted reply refused: %v", err)
+	}
+	// SERVICE_SESSION_DELEGITIMATED (22) in the return-value position
+	if err := checkLegitimationReply(mustHex(t, "16"), mustHex(t, "0516")); !errors.Is(err, ErrAuthentication) {
+		t.Errorf("got %v", err)
+	}
+	// a negative composite (the failure flag set) with the legacy code -118
+	code := int16(-118)
+	rv := uint64(1)<<63 | uint64(uint16(code))
+	b := vlq.AppendUint64(nil, rv)
+	if err := checkLegitimationReply(b, b); !errors.Is(err, ErrAuthentication) {
+		t.Errorf("got %v", err)
+	}
 }

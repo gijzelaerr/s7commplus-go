@@ -300,7 +300,10 @@ const serviceExecutedWithPartialError = 19
 // decodeWriteReply returns the PLC's error for each refused item, numbered from 1, as
 // s7commplus _write_errors_or_refusal reads a SetMultiVariables reply: a request refused
 // as a whole refuses each of its count items with the request's return value.
-func decodeWriteReply(payload []byte, count int, operation string) (map[int]uint64, error) {
+//
+// With afterBody (a SessionKey reply that carries its IntegrityId after the body) a
+// return value of 0 ends the reply: what follows is the IntegrityId.
+func decodeWriteReply(payload []byte, count int, afterBody bool) (map[int]uint64, error) {
 	c := newCursor(payload)
 	rv, err := c.vu64()
 	if err != nil {
@@ -330,7 +333,7 @@ func decodeWriteReply(payload []byte, count int, operation string) (map[int]uint
 		}
 	}
 	if rv == 0 {
-		if c.remaining() == 0 {
+		if c.remaining() == 0 || afterBody {
 			return errors, nil
 		}
 		return errors, listErr()

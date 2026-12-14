@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"unicode/utf8"
 
+	"github.com/gijzelaerr/s7commplus-go/sessionkey"
 	"github.com/gijzelaerr/s7commplus-go/vlq"
 )
 
@@ -26,6 +27,10 @@ type session struct {
 	withIntegrity  bool
 	integrityRead  uint32
 	integrityWrite uint32
+
+	// family and publicKey are the SessionKey's key family and the PLC public key.
+	family    sessionkey.Family
+	publicKey []byte
 
 	createReturnValue    uint64
 	subscriptionID       uint32
@@ -141,14 +146,6 @@ func (s *session) checkReply(p pending, message []byte) (ResponseHeader, []byte,
 		return h, nil, protocolError("reply sequence %d does not answer sequence %d", h.Sequence, p.sequence)
 	}
 	payload := message[10:]
-	if s.sessionKey != nil && len(payload) > 1 {
-		// A SessionKey reply starts with its IntegrityId (s7commplus
-		// _strip_response_integrity_id); the profiles where it follows the body come with
-		// the SessionKey support.
-		if _, n, err := vlq.DecodeUint32(payload); err == nil {
-			payload = payload[n:]
-		}
-	}
 	return h, payload, nil
 }
 
