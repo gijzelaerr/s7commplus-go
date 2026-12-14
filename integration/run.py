@@ -109,7 +109,11 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
         written = cli(port, "--max-items", "1", "write-multi", "7:0:0102", "99:0:aa", "7:2:0304")
         wlines = written.stdout.splitlines()
         expect(
-            written.returncode == 0 and len(wlines) == 3 and wlines[0] == "ok" and wlines[2] == "ok" and wlines[1].startswith("error "),
+            written.returncode == 0
+            and len(wlines) == 3
+            and wlines[0] == "ok"
+            and wlines[2] == "ok"
+            and wlines[1].startswith("error "),
             f"write-multi over three requests: {written.stdout!r} {written.stderr!r}",
         )
         back = cli(port, "read", "7", "0", "4")
@@ -117,7 +121,10 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
         lids_written = cli(port, "--max-items", "1", "write-lids-multi", "0x8A0E0007:3:0:2=0a0b", "0x8A0E0001:10=00")
         lid_written = lids_written.stdout.splitlines()
         expect(
-            lids_written.returncode == 0 and len(lid_written) == 2 and lid_written[0] == "ok" and lid_written[1].startswith("error "),
+            lids_written.returncode == 0
+            and len(lid_written) == 2
+            and lid_written[0] == "ok"
+            and lid_written[1].startswith("error "),
             f"write-lids-multi: {lids_written.stdout!r} {lids_written.stderr!r}",
         )
         lid_back = cli(port, "read", "7", "0", "4")
@@ -133,45 +140,68 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
             f"read-lids-multi: {lids_multi.stdout!r} {lids_multi.stderr!r}",
         )
         lids = cli(port, "read-lids", "0x8A0E0001", "3", "0", "4")
-        expect(lids.returncode == 0 and lids.stdout.strip() == "0x14 aabb0203", f"read-lids DB1 [3, 0, 4]: {lids.stdout!r} {lids.stderr!r}")
+        expect(
+            lids.returncode == 0 and lids.stdout.strip() == "0x14 aabb0203",
+            f"read-lids DB1 [3, 0, 4]: {lids.stdout!r} {lids.stderr!r}",
+        )
         member = cli(port, "read-lids", "0x8A0E0001", "10")
-        expect(member.returncode != 0 and "PLC returned" in member.stderr, f"read-lids of a member path fails: {member.stderr.strip()!r}")
+        expect(
+            member.returncode != 0 and "PLC returned" in member.stderr,
+            f"read-lids of a member path fails: {member.stderr.strip()!r}",
+        )
 
         browse = cli(port, "browse")
-        expect(browse.returncode == 0 and browse.stdout.split("\n")[:2] == ["1 DB1", "7 DB7"], f"browse: {browse.stdout!r} {browse.stderr!r}")
+        expect(
+            browse.returncode == 0 and browse.stdout.split("\n")[:2] == ["1 DB1", "7 DB7"],
+            f"browse: {browse.stdout!r} {browse.stderr!r}",
+        )
         state = cli(port, "cpu-state")
         expect(state.returncode == 0 and state.stdout.strip() == "RUN", f"cpu-state: {state.stdout!r} {state.stderr!r}")
         # block-properties: DB1 with the emulator's IdentES document, DB7 with texts and without one.
         db1 = cli(port, "block-properties", "0x8A0E0001")
         expect(
-            db1.returncode == 0 and db1.stdout.splitlines()[:6] == [
-                "type DB", "name DB1", "number 1", "language 5", "load-memory 4112", "work-memory 16"]
-            and "type-info 0x92000001" in db1.stdout and "db-kind" not in db1.stdout,
+            db1.returncode == 0
+            and db1.stdout.splitlines()[:6]
+            == ["type DB", "name DB1", "number 1", "language 5", "load-memory 4112", "work-memory 16"]
+            and "type-info 0x92000001" in db1.stdout
+            and "db-kind" not in db1.stdout,
             f"block-properties DB1: {db1.stdout!r} {db1.stderr!r}",
         )
         db7 = cli(port, "block-properties", "0x8A0E0007")
         lines = db7.stdout.splitlines()
         expect(
-            db7.returncode == 0 and "title 1033 Recipe data" in lines and "title 1031 Rezeptdaten" in lines
-            and "comment 1033 Set by the HMI" in lines and lines[-1] == "db-kind global",
+            db7.returncode == 0
+            and "title 1033 Recipe data" in lines
+            and "title 1031 Rezeptdaten" in lines
+            and "comment 1033 Set by the HMI" in lines
+            and lines[-1] == "db-kind global",
             f"block-properties DB7: {db7.stdout!r} {db7.stderr!r}",
         )
         missing = cli(port, "block-properties", "0x8A0E0009")
-        expect(missing.returncode != 0 and "returned" in missing.stderr, f"block-properties of a missing DB fails: {missing.stderr.strip()!r}")
+        expect(
+            missing.returncode != 0 and "returned" in missing.stderr,
+            f"block-properties of a missing DB fails: {missing.stderr.strip()!r}",
+        )
 
         if sessionkey:
             # Without key2 the Go client derives a session key the emulator does not
             # hold, so the emulator refuses its first keyed request: the session is keyed.
             unkeyed = subprocess.run(
                 [str(CLI), "--emulator", "127.0.0.1", str(port), "read", "1", "0", "4"],
-                capture_output=True, text=True, timeout=60, check=False,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
             )
             expect(unkeyed.returncode != 0, f"a session key the emulator does not hold is refused: {unkeyed.stderr.strip()!r}")
             # The emulator answers the renewal's SecurityKey write with a generic error
             # frame; the client refuses it and closes, as the Lean client does.
             renewed = subprocess.run(
                 [str(CLI), "--emulator", "--test-key2", KEY2.hex(), "--renew", "127.0.0.1", str(port), "read", "1", "0", "4"],
-                capture_output=True, text=True, timeout=60, check=False,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
             )
             expect(
                 renewed.returncode != 0 and "did not accept the renewed SessionKey" in renewed.stderr,
@@ -199,11 +229,17 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
         expect(mine.stdout.strip() == "01020304", f"Go client reads the Python client's write: {mine.stdout!r}")
         expect(python_multi == go_multi, f"Python db_read_multi agrees with read-multi: {python_multi!r}")
         subscription_checks(port, sessionkey)
+        alarms = cli(port, "alarms")
+        expect(alarms.returncode == 0 and alarms.stdout == "", f"alarms: the emulator has no active alarms: {alarms.stderr!r}")
+        refused = cli(port, "subscribe-alarms", "1")
+        expect(
+            refused.returncode == 1 and "alarm subscription failed: PLC returned 0x800000000000FFF1" in refused.stderr,
+            f"the emulator refuses an alarm subscription: {refused.stderr.strip()!r}",
+        )
     finally:
         if emulator.stdin is not None:
             emulator.stdin.close()
         emulator.wait(timeout=30)
-
 
 
 NOTIFICATIONS = 15
@@ -247,6 +283,7 @@ def subscription_checks(port: int, sessionkey: bool) -> None:
             process.kill()
             process.wait()
 
+
 def run_family00_checks() -> None:
     """A SessionKey session with a key of family 00 (S7-1500), split replies.
 
@@ -267,7 +304,10 @@ def run_family00_checks() -> None:
         assert emulator.stdout is not None
         port = int(emulator.stdout.readline())
         read = cli(port, "read", "1", "2", "4")
-        expect(read.returncode == 0 and read.stdout.strip() == "02030405", f"family 00: read DB1.2..6: {read.stdout!r} {read.stderr!r}")
+        expect(
+            read.returncode == 0 and read.stdout.strip() == "02030405",
+            f"family 00: read DB1.2..6: {read.stdout!r} {read.stderr!r}",
+        )
         write = cli(port, "write", "1", "0", "aabb")
         expect(write.returncode == 0, f"family 00: write DB1.0..2: {write.stderr!r}")
         after = cli(port, "read", "1", "0", "4")
@@ -275,18 +315,33 @@ def run_family00_checks() -> None:
         multi = cli(port, "--max-items", "1", "read-multi", "1:0:2", "99:0:1", "7:0:4")
         lines = multi.stdout.splitlines()
         expect(
-            multi.returncode == 0 and len(lines) == 3 and lines[0] == "aabb" and lines[1].startswith("error ") and lines[2] == "00000000",
+            multi.returncode == 0
+            and len(lines) == 3
+            and lines[0] == "aabb"
+            and lines[1].startswith("error ")
+            and lines[2] == "00000000",
             f"family 00: read-multi: {multi.stdout!r} {multi.stderr!r}",
         )
         written = cli(port, "--max-items", "1", "write-multi", "7:0:0102", "7:2:0304")
-        expect(written.returncode == 0 and written.stdout.split() == ["ok", "ok"], f"family 00: write-multi: {written.stdout!r} {written.stderr!r}")
+        expect(
+            written.returncode == 0 and written.stdout.split() == ["ok", "ok"],
+            f"family 00: write-multi: {written.stdout!r} {written.stderr!r}",
+        )
         browse = cli(port, "browse")
-        expect(browse.returncode == 0 and browse.stdout.split("\n")[:2] == ["1 DB1", "7 DB7"], f"family 00: browse: {browse.stdout!r} {browse.stderr!r}")
+        expect(
+            browse.returncode == 0 and browse.stdout.split("\n")[:2] == ["1 DB1", "7 DB7"],
+            f"family 00: browse: {browse.stdout!r} {browse.stderr!r}",
+        )
         state = cli(port, "cpu-state")
-        expect(state.returncode == 0 and state.stdout.strip() == "RUN", f"family 00: cpu-state: {state.stdout!r} {state.stderr!r}")
+        expect(
+            state.returncode == 0 and state.stdout.strip() == "RUN", f"family 00: cpu-state: {state.stdout!r} {state.stderr!r}"
+        )
 
         read = cli(port, "read", "7", "0", "4", emulator=False)
-        expect(read.returncode == 0 and read.stdout.strip() == "01020304", f"family 00, controller profile: read: {read.stdout!r} {read.stderr!r}")
+        expect(
+            read.returncode == 0 and read.stdout.strip() == "01020304",
+            f"family 00, controller profile: read: {read.stdout!r} {read.stderr!r}",
+        )
         write = cli(port, "write", "7", "0", "0a0b", emulator=False)
         expect(write.returncode == 0, f"family 00, controller profile: write: {write.stderr!r}")
 

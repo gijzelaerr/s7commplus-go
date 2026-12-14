@@ -54,6 +54,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -67,7 +68,7 @@ const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request
 	"(read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
 	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
-	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID...)"
+	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT)"
 
 var errUsage = errors.New("usage")
 
@@ -513,6 +514,38 @@ func parseCommand(args []string) (command, error) {
 			}
 			return c.Unsubscribe(id)
 		}, nil
+	case name == "alarms" && len(args) == 0:
+		return func(c *s7.Client) error {
+			alarms, err := c.ReadAlarms(nil)
+			if err != nil {
+				return err
+			}
+			for _, a := range alarms {
+				fmt.Println(alarmLine(a))
+			}
+			return nil
+		}, nil
+	case name == "subscribe-alarms" && len(args) == 1:
+		count, err := parseDecimal(args[0], 16)
+		if err != nil {
+			return nil, errUsage
+		}
+		return func(c *s7.Client) error {
+			id, err := c.SubscribeAlarms(nil)
+			if err != nil {
+				return err
+			}
+			for i := uint64(0); i < count; i++ {
+				e, err := c.ReceiveAlarms(5*time.Second, nil)
+				if err != nil {
+					return err
+				}
+				for _, a := range e.Alarms {
+					fmt.Println(alarmLine(a))
+				}
+			}
+			return c.UnsubscribeAlarms(id)
+		}, nil
 	case name == "type-of" && len(args) == 1:
 		area, err := parseNumber(args[0], 32)
 		if err != nil {
@@ -663,4 +696,18 @@ func parseCommand(args []string) (command, error) {
 		return func(c *s7.Client) error { return writtenLines(len(items), c.WriteMulti(items)) }, nil
 	}
 	return nil, errUsage
+}
+
+// alarmLine prints an alarm as ID STATE DOMAIN SEQUENCE NAME, then its texts by language.
+func alarmLine(a s7.Alarm) string {
+	line := fmt.Sprintf("0x%016X %s %d %d %s", a.CPUAlarmID, a.State, a.Domain, a.SequenceCounter, a.Name)
+	languages := make([]uint32, 0, len(a.Texts))
+	for l := range a.Texts {
+		languages = append(languages, l)
+	}
+	sort.Slice(languages, func(i, j int) bool { return languages[i] < languages[j] })
+	for _, l := range languages {
+		line += fmt.Sprintf(" %d=%q", l, a.Texts[l].AlarmText)
+	}
+	return line
 }

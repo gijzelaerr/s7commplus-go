@@ -128,6 +128,7 @@ type Client struct {
 	renewErr   error
 
 	subscriptions        map[uint32]*subscriptionState
+	alarmSubscriptions   map[uint32]bool
 	subscriptionCounter  byte
 	subscriptionRelation uint32
 }

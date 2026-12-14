@@ -286,16 +286,14 @@ func (c *Client) ReceiveNotification(timeout time.Duration) (Notification, error
 	}
 	deadline := time.Now().Add(timeout)
 	for {
-		if len(c.notifications) > 0 {
-			message := c.notifications[0]
-			c.notifications = c.notifications[1:]
+		if message, ok := c.takeNotification(func(id uint32) bool { return c.subscriptions[id] != nil }); ok {
 			n, _, err := DecodeNotification(message)
 			if err != nil {
 				return Notification{}, fmt.Errorf("notification: %w", err)
 			}
-			state, ok := c.subscriptions[n.SubscriptionID]
-			if !ok || n.ChangeCounter != state.changeCounter {
-				continue // another subscription's, or one from before a re-subscription
+			state := c.subscriptions[n.SubscriptionID]
+			if n.ChangeCounter != state.changeCounter {
+				continue // one from before a re-subscription
 			}
 			if state.creditLimit > 0 && state.creditStep > 0 && int(n.CreditTick) >= state.nextCreditLimit-1 {
 				state.nextCreditLimit = (state.nextCreditLimit + state.creditStep) % 255

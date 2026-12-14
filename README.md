@@ -13,9 +13,11 @@ data blocks and the I, Q and M areas by byte range or by LID path, multi-item re
 writes split over several requests, symbolic tags by name (Block.Member[index], resolved
 from the PLC's type information), listing the data blocks and every tag, and reading the
 CPU state. Block properties work too, and SessionKey sessions renew their key every 25 minutes
-(`Options.SessionKeyRenewal`), and data subscriptions deliver change notifications with
-credit replenishment. Alarm subscriptions are not there yet, and nothing has
-been run against a real controller. Do not connect this to production equipment: test
+(`Options.SessionKeyRenewal`), data subscriptions deliver change notifications with
+credit replenishment, and alarms can be read (`ReadAlarms`) or subscribed to
+(`SubscribeAlarms`, `ReceiveAlarms`), with their texts and associated values decoded as
+s7commplus does. Nothing has been run against a real controller, and the emulator does not
+serve alarms: alarm decoding is checked against the Python client's on built messages. Do not connect this to production equipment: test
 only against an isolated, non-safety-critical controller.
 
 ```go
