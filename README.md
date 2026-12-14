@@ -10,8 +10,9 @@ V1 SessionKey sessions (S7-1500 and S7-1200 key families, with password legitima
 and TLS sessions (InitSSL and TLS inside COTP, certificate pinning or CA verification,
 legacy and new password legitimation with the OMS exporter secret): reading and writing
 data blocks and the I, Q and M areas by byte range or by LID path, multi-item reads and
-writes split over several requests, listing the data blocks and reading the CPU state.
-Symbolic tags, SessionKey renewal and subscriptions are not there yet, and nothing has
+writes split over several requests, symbolic tags by name (Block.Member[index], resolved
+from the PLC's type information), listing the data blocks and every tag, and reading the
+CPU state. SessionKey renewal, block properties and subscriptions are not there yet, and nothing has
 been run against a real controller. Do not connect this to production equipment: test
 only against an isolated, non-safety-critical controller.
 
@@ -60,7 +61,8 @@ python integration/tls.py
 
 `cmd/s7commplus-cli` has the commands and the output of lean-s7commplus's
 `lean-s7commplus-cli` (`read`, `write`, `browse`, `cpu-state`, `read-lids`,
-`read-multi`, `write-multi`, `read-lids-multi`, `write-lids-multi` so far), and
+`type-of`, `type-info`, `symbols`, `read-tag`, `read-tags`, `read-multi`,
+`write-multi`, `read-lids-multi`, `write-lids-multi` so far), and
 `integration/run.py` runs the same checks as lean-s7commplus's against the Python
 emulator, with whole replies, with replies split into 8-byte fragments and in SessionKey
 sessions of both key families. `integration/tls.py` runs lean-s7commplus's TLS checks:

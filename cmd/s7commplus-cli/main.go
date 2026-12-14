@@ -11,10 +11,15 @@
 //	browse                             "number name" per data block
 //	cpu-state                          RUN, STOP or UNKNOWN
 //	read-lids AREA LID...              the datatype and the value's bytes
+//	type-of AREA                       the type-info id of an access area
+//	type-info                          every type object and its members
+//	symbols                            every tag of every data block
+//	read-tag BLOCK.TAG                 a tag's datatype and bytes
 //	read-multi DB:START:SIZE...        one line per range
 //	write-multi DB:START:HEX...        one line per item
 //	read-lids-multi AREA:LID:LID...    one line per variable
 //	write-lids-multi AREA:LID:LID=HEX...  one line per variable
+//	read-tags BLOCK.TAG...             one line per tag
 //
 // The multi-item commands print, per item in order, the bytes as hex (read-multi), the
 // datatype and bytes (read-lids-multi), ok (write-multi, write-lids-multi, which writes
@@ -56,6 +61,7 @@ import (
 const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] [--sessionkey] [--test-key2 HEX] " +
 	"[--pin SHA256HEX | --insecure | --tls-ca PEM] [--tls-cert PEM --tls-key PEM] [--password PW [--user NAME]] HOST PORT " +
 	"(read DB START SIZE | write DB START HEX | browse | cpu-state | read-lids AREA LID... | " +
+	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
 	"write-lids-multi AREA:LID:LID=HEX...)"
 
@@ -394,6 +400,72 @@ func parseCommand(args []string) (command, error) {
 				return err
 			}
 			fmt.Println(valueLine(v))
+			return nil
+		}, nil
+	case name == "type-of" && len(args) == 1:
+		area, err := parseNumber(args[0], 32)
+		if err != nil {
+			return nil, errUsage
+		}
+		return func(c *s7.Client) error {
+			id, err := c.TypeInfoID(uint32(area))
+			if err != nil {
+				return err
+			}
+			fmt.Println(id)
+			return nil
+		}, nil
+	case name == "type-info" && len(args) == 0:
+		return func(c *s7.Client) error {
+			types, err := c.TypeInformation()
+			if err != nil {
+				return err
+			}
+			for _, t := range types {
+				fmt.Printf("type %d\n", t.RelationID)
+				for i, e := range t.Vartypes {
+					var name []byte
+					if i < len(t.Varnames) {
+						name = t.Varnames[i]
+					}
+					fmt.Printf("  %d %d %d %s\n", e.LID(), e.SoftDatatype(), e.Kind(), s7.NameText(name))
+				}
+			}
+			return nil
+		}, nil
+	case name == "symbols" && len(args) == 0:
+		return func(c *s7.Client) error {
+			symbols, err := c.Symbols()
+			if err != nil {
+				return err
+			}
+			for _, sym := range symbols {
+				fmt.Printf("%s %s %d\n", sym.Name, s7.AccessSequence(sym.Area, sym.LIDs), sym.SoftDatatype)
+			}
+			return nil
+		}, nil
+	case name == "read-tag" && len(args) == 1:
+		return func(c *s7.Client) error {
+			v, err := c.ReadTag(args[0])
+			if err != nil {
+				return err
+			}
+			fmt.Println(valueLine(v))
+			return nil
+		}, nil
+	case name == "read-tags" && len(args) > 0:
+		return func(c *s7.Client) error {
+			results, err := c.ReadTags(args)
+			if err != nil {
+				return err
+			}
+			for _, r := range results {
+				if r.Err != nil {
+					fmt.Println(errorLine(r.Err))
+				} else {
+					fmt.Println(valueLine(r.Value))
+				}
+			}
 			return nil
 		}, nil
 	case name == "read-multi" && len(args) > 0:
