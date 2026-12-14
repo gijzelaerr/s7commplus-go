@@ -1,0 +1,1884 @@
+{
+ "decodes": [
+  {
+   "soft": 1,
+   "raw": "00",
+   "value": {
+    "bool": false
+   }
+  },
+  {
+   "soft": 1,
+   "raw": "01",
+   "value": {
+    "bool": true
+   }
+  },
+  {
+   "soft": 1,
+   "raw": "02",
+   "value": {
+    "bool": true
+   }
+  },
+  {
+   "soft": 1,
+   "raw": "",
+   "value": {
+    "bytes": ""
+   }
+  },
+  {
+   "soft": 40,
+   "raw": "01",
+   "value": {
+    "bool": true
+   }
+  },
+  {
+   "soft": 2,
+   "raw": "ff",
+   "value": {
+    "int": "255"
+   }
+  },
+  {
+   "soft": 2,
+   "raw": "0102",
+   "value": {
+    "bytes": "0102"
+   }
+  },
+  {
+   "soft": 4,
+   "raw": "1234",
+   "value": {
+    "int": "4660"
+   }
+  },
+  {
+   "soft": 6,
+   "raw": "deadbeef",
+   "value": {
+    "int": "3735928559"
+   }
+  },
+  {
+   "soft": 51,
+   "raw": "ffffffffffffffff",
+   "value": {
+    "int": "18446744073709551615"
+   }
+  },
+  {
+   "soft": 55,
+   "raw": "80",
+   "value": {
+    "int": "-128"
+   }
+  },
+  {
+   "soft": 55,
+   "raw": "7f",
+   "value": {
+    "int": "127"
+   }
+  },
+  {
+   "soft": 5,
+   "raw": "fffe",
+   "value": {
+    "int": "-2"
+   }
+  },
+  {
+   "soft": 7,
+   "raw": "80000000",
+   "value": {
+    "int": "-2147483648"
+   }
+  },
+  {
+   "soft": 50,
+   "raw": "8000000000000000",
+   "value": {
+    "int": "-9223372036854775808"
+   }
+  },
+  {
+   "soft": 50,
+   "raw": "ffffffffffffffff",
+   "value": {
+    "int": "-1"
+   }
+  },
+  {
+   "soft": 52,
+   "raw": "fe",
+   "value": {
+    "int": "254"
+   }
+  },
+  {
+   "soft": 53,
+   "raw": "ffff",
+   "value": {
+    "int": "65535"
+   }
+  },
+  {
+   "soft": 54,
+   "raw": "ffffffff",
+   "value": {
+    "int": "4294967295"
+   }
+  },
+  {
+   "soft": 49,
+   "raw": "ffffffffffffffff",
+   "value": {
+    "int": "18446744073709551615"
+   }
+  },
+  {
+   "soft": 8,
+   "raw": "3f8ccccd",
+   "value": {
+    "float": "3ff19999a0000000"
+   }
+  },
+  {
+   "soft": 8,
+   "raw": "ff800000",
+   "value": {
+    "float": "fff0000000000000"
+   }
+  },
+  {
+   "soft": 8,
+   "raw": "7fc00000",
+   "value": {
+    "float": "7ff8000000000000"
+   }
+  },
+  {
+   "soft": 48,
+   "raw": "01bac9a7b3b7302f",
+   "value": {
+    "float": "01bac9a7b3b7302f"
+   }
+  },
+  {
+   "soft": 160,
+   "raw": "ffff",
+   "value": {
+    "int": "-1"
+   }
+  },
+  {
+   "soft": 149,
+   "raw": "ffff",
+   "value": {
+    "int": "65535"
+   }
+  },
+  {
+   "soft": 171,
+   "raw": "00000100",
+   "value": {
+    "int": "256"
+   }
+  },
+  {
+   "soft": 208,
+   "raw": "0007",
+   "value": {
+    "int": "7"
+   }
+  },
+  {
+   "soft": 200,
+   "raw": "03",
+   "value": {
+    "int": "3"
+   }
+  },
+  {
+   "soft": 3,
+   "raw": "41",
+   "value": {
+    "str": "A"
+   }
+  },
+  {
+   "soft": 3,
+   "raw": "e9",
+   "value": {
+    "str": "\u00e9"
+   }
+  },
+  {
+   "soft": 3,
+   "raw": "4142",
+   "value": {
+    "bytes": "4142"
+   }
+  },
+  {
+   "soft": 61,
+   "raw": "00df",
+   "value": {
+    "str": "\u00df"
+   }
+  },
+  {
+   "soft": 61,
+   "raw": "d800",
+   "value": {
+    "bytes": "d800"
+   }
+  },
+  {
+   "soft": 61,
+   "raw": "00",
+   "value": {
+    "bytes": "00"
+   }
+  },
+  {
+   "soft": 19,
+   "raw": "0a0361626300000000000000",
+   "value": {
+    "str": "abc"
+   }
+  },
+  {
+   "soft": 19,
+   "raw": "0203616263",
+   "value": {
+    "bytes": "0203616263"
+   }
+  },
+  {
+   "soft": 19,
+   "raw": "ff00",
+   "value": {
+    "bytes": "ff00"
+   }
+  },
+  {
+   "soft": 19,
+   "raw": "0502e978",
+   "value": {
+    "str": "\u00e9x"
+   }
+  },
+  {
+   "soft": 62,
+   "raw": "00040002004700df00000000",
+   "value": {
+    "str": "G\u00df"
+   }
+  },
+  {
+   "soft": 62,
+   "raw": "0001000200610062",
+   "value": {
+    "bytes": "0001000200610062"
+   }
+  },
+  {
+   "soft": 62,
+   "raw": "00020001dc000000",
+   "value": {
+    "bytes": "00020001dc000000"
+   }
+  },
+  {
+   "soft": 9,
+   "raw": "0000",
+   "value": {
+    "date_days": 7305
+   }
+  },
+  {
+   "soft": 9,
+   "raw": "3000",
+   "value": {
+    "date_days": 19593
+   }
+  },
+  {
+   "soft": 9,
+   "raw": "ff62",
+   "value": {
+    "date_days": 72683
+   }
+  },
+  {
+   "soft": 9,
+   "raw": "ff63",
+   "value": {
+    "bytes": "ff63"
+   }
+  },
+  {
+   "soft": 11,
+   "raw": "ffffffff",
+   "value": {
+    "us": -1000
+   }
+  },
+  {
+   "soft": 11,
+   "raw": "00010000",
+   "value": {
+    "us": 65536000
+   }
+  },
+  {
+   "soft": 64,
+   "raw": "ffffffffffed2979",
+   "value": {
+    "us": -1234
+   }
+  },
+  {
+   "soft": 64,
+   "raw": "00004e94914f007b",
+   "value": {
+    "us": 86400000000
+   }
+  },
+  {
+   "soft": 10,
+   "raw": "05265bff",
+   "value": {
+    "tod_us": 86399999000
+   }
+  },
+  {
+   "soft": 10,
+   "raw": "05265c00",
+   "value": {
+    "bytes": "05265c00"
+   }
+  },
+  {
+   "soft": 65,
+   "raw": "0000034630b8a3e7",
+   "value": {
+    "tod_us": 3600000000
+   }
+  },
+  {
+   "soft": 65,
+   "raw": "00004e94914f0000",
+   "value": {
+    "bytes": "00004e94914f0000"
+   }
+  },
+  {
+   "soft": 66,
+   "raw": "17979cfe3d85cd15",
+   "value": {
+    "datetime_us": 1700000000123456
+   }
+  },
+  {
+   "soft": 66,
+   "raw": "ffffffffffffffff",
+   "value": {
+    "bytes": "ffffffffffffffff"
+   }
+  },
+  {
+   "soft": 14,
+   "raw": "2612310859591234",
+   "value": {
+    "datetime_us": 1798707599123000
+   }
+  },
+  {
+   "soft": 14,
+   "raw": "9001010000000002",
+   "value": {
+    "datetime_us": 631152000000000
+   }
+  },
+  {
+   "soft": 14,
+   "raw": "8912310000000002",
+   "value": {
+    "datetime_us": 3786825600000000
+   }
+  },
+  {
+   "soft": 14,
+   "raw": "2602300000000002",
+   "value": {
+    "bytes": "2602300000000002"
+   }
+  },
+  {
+   "soft": 14,
+   "raw": "26013100000000a2",
+   "value": {
+    "bytes": "26013100000000a2"
+   }
+  },
+  {
+   "soft": 14,
+   "raw": "2a01010000000002",
+   "value": {
+    "bytes": "2a01010000000002"
+   }
+  },
+  {
+   "soft": 12,
+   "raw": "0000",
+   "value": {
+    "us": 0
+   }
+  },
+  {
+   "soft": 12,
+   "raw": "3999",
+   "value": {
+    "us": 9990000000
+   }
+  },
+  {
+   "soft": 12,
+   "raw": "1234",
+   "value": {
+    "us": 23400000
+   }
+  },
+  {
+   "soft": 12,
+   "raw": "00aa",
+   "value": {
+    "bytes": "00aa"
+   }
+  },
+  {
+   "soft": 67,
+   "raw": "000000000000000000000000",
+   "value": {
+    "bytes": "000000000000000000000000"
+   }
+  }
+ ],
+ "encodes": [
+  {
+   "soft": 1,
+   "value": {
+    "bool": true
+   },
+   "string_length": 0,
+   "ok": "01"
+  },
+  {
+   "soft": 1,
+   "value": {
+    "int": "0"
+   },
+   "string_length": 0,
+   "ok": "00"
+  },
+  {
+   "soft": 1,
+   "value": {
+    "int": "2"
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 1,
+   "value": {
+    "str": "x"
+   },
+   "string_length": 0,
+   "error": "type"
+  },
+  {
+   "soft": 2,
+   "value": {
+    "int": "255"
+   },
+   "string_length": 0,
+   "ok": "ff"
+  },
+  {
+   "soft": 2,
+   "value": {
+    "int": "256"
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 2,
+   "value": {
+    "int": "-1"
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 55,
+   "value": {
+    "int": "-128"
+   },
+   "string_length": 0,
+   "ok": "80"
+  },
+  {
+   "soft": 55,
+   "value": {
+    "int": "128"
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 5,
+   "value": {
+    "bool": true
+   },
+   "string_length": 0,
+   "error": "type"
+  },
+  {
+   "soft": 5,
+   "value": {
+    "float": "3ff0000000000000"
+   },
+   "string_length": 0,
+   "error": "type"
+  },
+  {
+   "soft": 50,
+   "value": {
+    "int": "-9223372036854775808"
+   },
+   "string_length": 0,
+   "ok": "8000000000000000"
+  },
+  {
+   "soft": 49,
+   "value": {
+    "int": "18446744073709551615"
+   },
+   "string_length": 0,
+   "ok": "ffffffffffffffff"
+  },
+  {
+   "soft": 49,
+   "value": {
+    "int": "-1"
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 51,
+   "value": {
+    "int": "9223372036854775808"
+   },
+   "string_length": 0,
+   "ok": "8000000000000000"
+  },
+  {
+   "soft": 160,
+   "value": {
+    "int": "-2"
+   },
+   "string_length": 0,
+   "ok": "fffe"
+  },
+  {
+   "soft": 208,
+   "value": {
+    "int": "65535"
+   },
+   "string_length": 0,
+   "ok": "ffff"
+  },
+  {
+   "soft": 8,
+   "value": {
+    "float": "3ff8000000000000"
+   },
+   "string_length": 0,
+   "ok": "3fc00000"
+  },
+  {
+   "soft": 8,
+   "value": {
+    "int": "3"
+   },
+   "string_length": 0,
+   "ok": "40400000"
+  },
+  {
+   "soft": 8,
+   "value": {
+    "float": "48078287f49c4a1d"
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 8,
+   "value": {
+    "float": "7ff0000000000000"
+   },
+   "string_length": 0,
+   "ok": "7f800000"
+  },
+  {
+   "soft": 8,
+   "value": {
+    "str": "1"
+   },
+   "string_length": 0,
+   "error": "type"
+  },
+  {
+   "soft": 48,
+   "value": {
+    "float": "8000000000000000"
+   },
+   "string_length": 0,
+   "ok": "8000000000000000"
+  },
+  {
+   "soft": 3,
+   "value": {
+    "str": "\u00e9"
+   },
+   "string_length": 0,
+   "ok": "e9"
+  },
+  {
+   "soft": 3,
+   "value": {
+    "str": "\u20ac"
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 3,
+   "value": {
+    "str": "ab"
+   },
+   "string_length": 0,
+   "error": "type"
+  },
+  {
+   "soft": 3,
+   "value": {
+    "int": "65"
+   },
+   "string_length": 0,
+   "error": "type"
+  },
+  {
+   "soft": 61,
+   "value": {
+    "str": "\u00df"
+   },
+   "string_length": 0,
+   "ok": "00df"
+  },
+  {
+   "soft": 61,
+   "value": {
+    "str": "\ud83d\ude00"
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 19,
+   "value": {
+    "str": "abc"
+   },
+   "string_length": 10,
+   "ok": "0a0361626300000000000000"
+  },
+  {
+   "soft": 19,
+   "value": {
+    "str": ""
+   },
+   "string_length": 1,
+   "ok": "010000"
+  },
+  {
+   "soft": 19,
+   "value": {
+    "str": "abc"
+   },
+   "string_length": 2,
+   "error": "value"
+  },
+  {
+   "soft": 19,
+   "value": {
+    "str": "abc"
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 19,
+   "value": {
+    "str": "abc"
+   },
+   "string_length": 255,
+   "error": "value"
+  },
+  {
+   "soft": 19,
+   "value": {
+    "str": "\u20ac"
+   },
+   "string_length": 5,
+   "error": "value"
+  },
+  {
+   "soft": 19,
+   "value": {
+    "int": "5"
+   },
+   "string_length": 5,
+   "error": "type"
+  },
+  {
+   "soft": 62,
+   "value": {
+    "str": "Ga\u00df"
+   },
+   "string_length": 4,
+   "ok": "000400030047006100df0000"
+  },
+  {
+   "soft": 62,
+   "value": {
+    "str": "\ud83d\ude00"
+   },
+   "string_length": 2,
+   "ok": "00020002d83dde00"
+  },
+  {
+   "soft": 62,
+   "value": {
+    "str": "\ud83d\ude00"
+   },
+   "string_length": 1,
+   "error": "value"
+  },
+  {
+   "soft": 62,
+   "value": {
+    "str": "a"
+   },
+   "string_length": 16383,
+   "error": "value"
+  },
+  {
+   "soft": 9,
+   "value": {
+    "date_days": 7305
+   },
+   "string_length": 0,
+   "ok": "0000"
+  },
+  {
+   "soft": 9,
+   "value": {
+    "date_days": 72683
+   },
+   "string_length": 0,
+   "ok": "ff62"
+  },
+  {
+   "soft": 9,
+   "value": {
+    "date_days": 72684
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 9,
+   "value": {
+    "date_days": 7304
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 9,
+   "value": {
+    "int": "5"
+   },
+   "string_length": 0,
+   "error": "type"
+  },
+  {
+   "soft": 11,
+   "value": {
+    "us": -5000
+   },
+   "string_length": 0,
+   "ok": "fffffffb"
+  },
+  {
+   "soft": 11,
+   "value": {
+    "us": 5
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 11,
+   "value": {
+    "int": "2147483648"
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 11,
+   "value": {
+    "int": "-2147483648"
+   },
+   "string_length": 0,
+   "ok": "80000000"
+  },
+  {
+   "soft": 11,
+   "value": {
+    "str": "1"
+   },
+   "string_length": 0,
+   "error": "type"
+  },
+  {
+   "soft": 64,
+   "value": {
+    "us": -86399999993
+   },
+   "string_length": 0,
+   "ok": "ffffb16b6eb11b58"
+  },
+  {
+   "soft": 64,
+   "value": {
+    "int": "123"
+   },
+   "string_length": 0,
+   "ok": "000000000000007b"
+  },
+  {
+   "soft": 12,
+   "value": {
+    "us": 9990000000
+   },
+   "string_length": 0,
+   "ok": "3999"
+  },
+  {
+   "soft": 12,
+   "value": {
+    "int": "990"
+   },
+   "string_length": 0,
+   "ok": "0099"
+  },
+  {
+   "soft": 12,
+   "value": {
+    "int": "1000"
+   },
+   "string_length": 0,
+   "ok": "0100"
+  },
+  {
+   "soft": 12,
+   "value": {
+    "int": "1001"
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 12,
+   "value": {
+    "int": "99900"
+   },
+   "string_length": 0,
+   "ok": "1999"
+  },
+  {
+   "soft": 12,
+   "value": {
+    "int": "-10"
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 10,
+   "value": {
+    "tod_us": 86399999000
+   },
+   "string_length": 0,
+   "ok": "05265bff"
+  },
+  {
+   "soft": 10,
+   "value": {
+    "tod_us": 3600000001
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 10,
+   "value": {
+    "int": "86400000"
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 10,
+   "value": {
+    "int": "-1"
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 65,
+   "value": {
+    "tod_us": 3723000004
+   },
+   "string_length": 0,
+   "ok": "00000362d417bda0"
+  },
+  {
+   "soft": 65,
+   "value": {
+    "int": "86399999999999"
+   },
+   "string_length": 0,
+   "ok": "00004e94914effff"
+  },
+  {
+   "soft": 66,
+   "value": {
+    "datetime_us": 1797273001123456
+   },
+   "string_length": 0,
+   "ok": "18f13245ac5d2400"
+  },
+  {
+   "soft": 66,
+   "value": {
+    "datetime_us": -1000000
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 66,
+   "value": {
+    "int": "5"
+   },
+   "string_length": 0,
+   "ok": "0000000000000005"
+  },
+  {
+   "soft": 66,
+   "value": {
+    "int": "-5"
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 14,
+   "value": {
+    "datetime_us": 1797152399123000
+   },
+   "string_length": 0,
+   "ok": "2612130859591231"
+  },
+  {
+   "soft": 14,
+   "value": {
+    "datetime_us": 631152000000000
+   },
+   "string_length": 0,
+   "ok": "9001010000000002"
+  },
+  {
+   "soft": 14,
+   "value": {
+    "datetime_us": 3786912000000000
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 14,
+   "value": {
+    "datetime_us": 1767225600000001
+   },
+   "string_length": 0,
+   "error": "value"
+  },
+  {
+   "soft": 14,
+   "value": {
+    "str": "x"
+   },
+   "string_length": 0,
+   "error": "type"
+  },
+  {
+   "soft": 67,
+   "value": {
+    "int": "1"
+   },
+   "string_length": 0,
+   "error": "type"
+  }
+ ],
+ "assembles": [
+  {
+   "prefix": "DB1.s",
+   "leaves": [
+    [
+     "DB1.s.a",
+     {
+      "int": "1"
+     }
+    ],
+    [
+     "DB1.s.b",
+     {
+      "bool": true
+     }
+    ],
+    [
+     "DB1.s.inner.c",
+     {
+      "str": "x"
+     }
+    ]
+   ],
+   "value": {
+    "dict": {
+     "a": {
+      "int": "1"
+     },
+     "b": {
+      "bool": true
+     },
+     "inner": {
+      "dict": {
+       "c": {
+        "str": "x"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "prefix": "DB1.arr",
+   "leaves": [
+    [
+     "DB1.arr[2]",
+     {
+      "int": "20"
+     }
+    ],
+    [
+     "DB1.arr[0]",
+     {
+      "int": "0"
+     }
+    ],
+    [
+     "DB1.arr[1]",
+     {
+      "int": "10"
+     }
+    ]
+   ],
+   "value": {
+    "list": [
+     {
+      "int": "0"
+     },
+     {
+      "int": "10"
+     },
+     {
+      "int": "20"
+     }
+    ]
+   }
+  },
+  {
+   "prefix": "DB1.m",
+   "leaves": [
+    [
+     "DB1.m[1,-1]",
+     {
+      "int": "9"
+     }
+    ],
+    [
+     "DB1.m[2,-1]",
+     {
+      "int": "19"
+     }
+    ],
+    [
+     "DB1.m[3,-1]",
+     {
+      "int": "29"
+     }
+    ],
+    [
+     "DB1.m[1,0]",
+     {
+      "int": "10"
+     }
+    ],
+    [
+     "DB1.m[2,0]",
+     {
+      "int": "20"
+     }
+    ],
+    [
+     "DB1.m[3,0]",
+     {
+      "int": "30"
+     }
+    ]
+   ],
+   "value": {
+    "list": [
+     {
+      "list": [
+       {
+        "int": "9"
+       },
+       {
+        "int": "10"
+       }
+      ]
+     },
+     {
+      "list": [
+       {
+        "int": "19"
+       },
+       {
+        "int": "20"
+       }
+      ]
+     },
+     {
+      "list": [
+       {
+        "int": "29"
+       },
+       {
+        "int": "30"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "prefix": "DB1.structs",
+   "leaves": [
+    [
+     "DB1.structs[0].x",
+     {
+      "int": "1"
+     }
+    ],
+    [
+     "DB1.structs[0].y",
+     {
+      "int": "2"
+     }
+    ],
+    [
+     "DB1.structs[1].x",
+     {
+      "int": "3"
+     }
+    ],
+    [
+     "DB1.structs[1].y",
+     {
+      "int": "4"
+     }
+    ]
+   ],
+   "value": {
+    "list": [
+     {
+      "dict": {
+       "x": {
+        "int": "1"
+       },
+       "y": {
+        "int": "2"
+       }
+      }
+     },
+     {
+      "dict": {
+       "x": {
+        "int": "3"
+       },
+       "y": {
+        "int": "4"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "prefix": "DB1.when",
+   "leaves": [
+    [
+     "DB1.when.YEAR",
+     {
+      "int": "2026"
+     }
+    ],
+    [
+     "DB1.when.MONTH",
+     {
+      "int": "12"
+     }
+    ],
+    [
+     "DB1.when.DAY",
+     {
+      "int": "14"
+     }
+    ],
+    [
+     "DB1.when.WEEKDAY",
+     {
+      "int": "2"
+     }
+    ],
+    [
+     "DB1.when.HOUR",
+     {
+      "int": "18"
+     }
+    ],
+    [
+     "DB1.when.MINUTE",
+     {
+      "int": "5"
+     }
+    ],
+    [
+     "DB1.when.SECOND",
+     {
+      "int": "6"
+     }
+    ],
+    [
+     "DB1.when.NANOSECOND",
+     {
+      "int": "123456789"
+     }
+    ]
+   ],
+   "value": {
+    "datetime_us": 1797271506123456
+   }
+  },
+  {
+   "prefix": "DB1.bad",
+   "leaves": [
+    [
+     "DB1.bad.YEAR",
+     {
+      "int": "0"
+     }
+    ],
+    [
+     "DB1.bad.MONTH",
+     {
+      "int": "0"
+     }
+    ],
+    [
+     "DB1.bad.DAY",
+     {
+      "int": "0"
+     }
+    ],
+    [
+     "DB1.bad.WEEKDAY",
+     {
+      "int": "0"
+     }
+    ],
+    [
+     "DB1.bad.HOUR",
+     {
+      "int": "0"
+     }
+    ],
+    [
+     "DB1.bad.MINUTE",
+     {
+      "int": "0"
+     }
+    ],
+    [
+     "DB1.bad.SECOND",
+     {
+      "int": "0"
+     }
+    ],
+    [
+     "DB1.bad.NANOSECOND",
+     {
+      "int": "0"
+     }
+    ]
+   ],
+   "value": {
+    "dict": {
+     "YEAR": {
+      "int": "0"
+     },
+     "MONTH": {
+      "int": "0"
+     },
+     "DAY": {
+      "int": "0"
+     },
+     "WEEKDAY": {
+      "int": "0"
+     },
+     "HOUR": {
+      "int": "0"
+     },
+     "MINUTE": {
+      "int": "0"
+     },
+     "SECOND": {
+      "int": "0"
+     },
+     "NANOSECOND": {
+      "int": "0"
+     }
+    }
+   }
+  },
+  {
+   "prefix": "DB1.dtls",
+   "leaves": [
+    [
+     "DB1.dtls[1].YEAR",
+     {
+      "int": "2026"
+     }
+    ],
+    [
+     "DB1.dtls[1].MONTH",
+     {
+      "int": "12"
+     }
+    ],
+    [
+     "DB1.dtls[1].DAY",
+     {
+      "int": "14"
+     }
+    ],
+    [
+     "DB1.dtls[1].WEEKDAY",
+     {
+      "int": "2"
+     }
+    ],
+    [
+     "DB1.dtls[1].HOUR",
+     {
+      "int": "18"
+     }
+    ],
+    [
+     "DB1.dtls[1].MINUTE",
+     {
+      "int": "5"
+     }
+    ],
+    [
+     "DB1.dtls[1].SECOND",
+     {
+      "int": "6"
+     }
+    ],
+    [
+     "DB1.dtls[1].NANOSECOND",
+     {
+      "int": "123456789"
+     }
+    ]
+   ],
+   "value": {
+    "list": [
+     {
+      "datetime_us": 1797271506123456
+     }
+    ]
+   }
+  }
+ ],
+ "splits": [
+  {
+   "prefix": "DB1.s",
+   "value": {
+    "dict": {
+     "a": {
+      "int": "1"
+     },
+     "inner": {
+      "dict": {
+       "c": {
+        "str": "y"
+       }
+      }
+     }
+    }
+   },
+   "names": [
+    "DB1.s.a",
+    "DB1.s.b",
+    "DB1.s.inner.c"
+   ],
+   "ok": {
+    "DB1.s.a": {
+     "int": "1"
+    },
+    "DB1.s.inner.c": {
+     "str": "y"
+    }
+   }
+  },
+  {
+   "prefix": "DB1.s",
+   "value": {
+    "dict": {
+     "a": {
+      "int": "1"
+     },
+     "zzz": {
+      "int": "2"
+     }
+    }
+   },
+   "names": [
+    "DB1.s.a",
+    "DB1.s.b"
+   ],
+   "error": "value"
+  },
+  {
+   "prefix": "DB1.s",
+   "value": {
+    "list": [
+     {
+      "int": "1"
+     },
+     {
+      "int": "2"
+     }
+    ]
+   },
+   "names": [
+    "DB1.s.a",
+    "DB1.s.b"
+   ],
+   "error": "type"
+  },
+  {
+   "prefix": "DB1.arr",
+   "value": {
+    "list": [
+     {
+      "int": "5"
+     },
+     {
+      "int": "6"
+     },
+     {
+      "int": "7"
+     }
+    ]
+   },
+   "names": [
+    "DB1.arr[0]",
+    "DB1.arr[1]",
+    "DB1.arr[2]"
+   ],
+   "ok": {
+    "DB1.arr[0]": {
+     "int": "5"
+    },
+    "DB1.arr[1]": {
+     "int": "6"
+    },
+    "DB1.arr[2]": {
+     "int": "7"
+    }
+   }
+  },
+  {
+   "prefix": "DB1.arr",
+   "value": {
+    "list": [
+     {
+      "int": "5"
+     },
+     {
+      "int": "6"
+     }
+    ]
+   },
+   "names": [
+    "DB1.arr[0]",
+    "DB1.arr[1]",
+    "DB1.arr[2]"
+   ],
+   "error": "value"
+  },
+  {
+   "prefix": "DB1.arr",
+   "value": {
+    "dict": {
+     "1": {
+      "int": "6"
+     }
+    }
+   },
+   "names": [
+    "DB1.arr[0]",
+    "DB1.arr[1]",
+    "DB1.arr[2]"
+   ],
+   "ok": {
+    "DB1.arr[1]": {
+     "int": "6"
+    }
+   }
+  },
+  {
+   "prefix": "DB1.arr",
+   "value": {
+    "dict": {
+     "a": {
+      "int": "6"
+     }
+    }
+   },
+   "names": [
+    "DB1.arr[0]",
+    "DB1.arr[1]",
+    "DB1.arr[2]"
+   ],
+   "error": "value"
+  },
+  {
+   "prefix": "DB1.arr",
+   "value": {
+    "int": "5"
+   },
+   "names": [
+    "DB1.arr[0]",
+    "DB1.arr[1]"
+   ],
+   "error": "type"
+  },
+  {
+   "prefix": "DB1.m",
+   "value": {
+    "list": [
+     {
+      "list": [
+       {
+        "int": "11"
+       },
+       {
+        "int": "21"
+       },
+       {
+        "int": "31"
+       }
+      ]
+     },
+     {
+      "list": [
+       {
+        "int": "12"
+       },
+       {
+        "int": "22"
+       },
+       {
+        "int": "32"
+       }
+      ]
+     }
+    ]
+   },
+   "names": [
+    "DB1.m[1,-1]",
+    "DB1.m[2,-1]",
+    "DB1.m[3,-1]",
+    "DB1.m[1,0]",
+    "DB1.m[2,0]",
+    "DB1.m[3,0]"
+   ],
+   "error": "value"
+  },
+  {
+   "prefix": "DB1.m",
+   "value": {
+    "list": [
+     {
+      "list": [
+       {
+        "int": "11"
+       },
+       {
+        "int": "21"
+       }
+      ]
+     },
+     {
+      "list": [
+       {
+        "int": "12"
+       },
+       {
+        "int": "22"
+       }
+      ]
+     }
+    ]
+   },
+   "names": [
+    "DB1.m[1,-1]",
+    "DB1.m[2,-1]",
+    "DB1.m[3,-1]",
+    "DB1.m[1,0]",
+    "DB1.m[2,0]",
+    "DB1.m[3,0]"
+   ],
+   "error": "value"
+  },
+  {
+   "prefix": "DB1.m",
+   "value": {
+    "list": [
+     {
+      "list": [
+       {
+        "int": "11"
+       },
+       {
+        "int": "12"
+       }
+      ]
+     },
+     {
+      "list": [
+       {
+        "int": "21"
+       },
+       {
+        "int": "22"
+       }
+      ]
+     },
+     {
+      "list": [
+       {
+        "int": "31"
+       },
+       {
+        "int": "32"
+       }
+      ]
+     }
+    ]
+   },
+   "names": [
+    "DB1.m[1,-1]",
+    "DB1.m[2,-1]",
+    "DB1.m[3,-1]",
+    "DB1.m[1,0]",
+    "DB1.m[2,0]",
+    "DB1.m[3,0]"
+   ],
+   "ok": {
+    "DB1.m[1,-1]": {
+     "int": "11"
+    },
+    "DB1.m[2,-1]": {
+     "int": "21"
+    },
+    "DB1.m[3,-1]": {
+     "int": "31"
+    },
+    "DB1.m[1,0]": {
+     "int": "12"
+    },
+    "DB1.m[2,0]": {
+     "int": "22"
+    },
+    "DB1.m[3,0]": {
+     "int": "32"
+    }
+   }
+  },
+  {
+   "prefix": "DB1.structs",
+   "value": {
+    "list": [
+     {
+      "dict": {
+       "x": {
+        "int": "1"
+       }
+      }
+     },
+     {
+      "dict": {
+       "y": {
+        "int": "4"
+       }
+      }
+     }
+    ]
+   },
+   "names": [
+    "DB1.structs[0].x",
+    "DB1.structs[0].y",
+    "DB1.structs[1].x",
+    "DB1.structs[1].y"
+   ],
+   "ok": {
+    "DB1.structs[0].x": {
+     "int": "1"
+    },
+    "DB1.structs[1].y": {
+     "int": "4"
+    }
+   }
+  },
+  {
+   "prefix": "DB1.when",
+   "value": {
+    "datetime_us": 1797296523000004
+   },
+   "names": [
+    "DB1.when.YEAR",
+    "DB1.when.MONTH",
+    "DB1.when.DAY",
+    "DB1.when.WEEKDAY",
+    "DB1.when.HOUR",
+    "DB1.when.MINUTE",
+    "DB1.when.SECOND",
+    "DB1.when.NANOSECOND"
+   ],
+   "ok": {
+    "DB1.when.YEAR": {
+     "int": "2026"
+    },
+    "DB1.when.MONTH": {
+     "int": "12"
+    },
+    "DB1.when.DAY": {
+     "int": "15"
+    },
+    "DB1.when.WEEKDAY": {
+     "int": "3"
+    },
+    "DB1.when.HOUR": {
+     "int": "1"
+    },
+    "DB1.when.MINUTE": {
+     "int": "2"
+    },
+    "DB1.when.SECOND": {
+     "int": "3"
+    },
+    "DB1.when.NANOSECOND": {
+     "int": "4000"
+    }
+   }
+  },
+  {
+   "prefix": "DB1.when",
+   "value": {
+    "datetime_us": -315619200000000
+   },
+   "names": [
+    "DB1.when.YEAR",
+    "DB1.when.MONTH",
+    "DB1.when.DAY",
+    "DB1.when.WEEKDAY",
+    "DB1.when.HOUR",
+    "DB1.when.MINUTE",
+    "DB1.when.SECOND",
+    "DB1.when.NANOSECOND"
+   ],
+   "error": "value"
+  },
+  {
+   "prefix": "DB1.s",
+   "value": {
+    "datetime_us": 1767225600000000
+   },
+   "names": [
+    "DB1.s.a",
+    "DB1.s.b"
+   ],
+   "error": "type"
+  }
+ ]
+}

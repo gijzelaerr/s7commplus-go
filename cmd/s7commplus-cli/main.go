@@ -51,6 +51,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -68,7 +69,7 @@ const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request
 	"(read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
 	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
-	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run)"
+	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run | read-value NAME | write-value NAME JSON)"
 
 var errUsage = errors.New("usage")
 
@@ -514,6 +515,28 @@ func parseCommand(args []string) (command, error) {
 			}
 			return c.Unsubscribe(id)
 		}, nil
+	case name == "read-value" && len(args) == 1:
+		return func(c *s7.Client) error {
+			v, err := c.ReadValue(args[0])
+			if err != nil {
+				return err
+			}
+			out, err := json.Marshal(v)
+			if err != nil {
+				return err
+			}
+			fmt.Println(string(out))
+			return nil
+		}, nil
+	case name == "write-value" && len(args) == 2:
+		d := json.NewDecoder(strings.NewReader(args[1]))
+		d.UseNumber()
+		var raw any
+		if err := d.Decode(&raw); err != nil {
+			return nil, errUsage
+		}
+		value := jsonValue(raw)
+		return func(c *s7.Client) error { return c.WriteValue(args[0], value) }, nil
 	case name == "identification" && len(args) == 0:
 		return func(c *s7.Client) error {
 			id, err := c.ReadIdentification()
@@ -771,4 +794,28 @@ func alarmLine(a s7.Alarm) string {
 		line += fmt.Sprintf(" %d=%q", l, a.Texts[l].AlarmText)
 	}
 	return line
+}
+
+// jsonValue turns decoded JSON into what WriteValue takes: integers as int64, other
+// numbers as float64.
+func jsonValue(v any) any {
+	switch x := v.(type) {
+	case json.Number:
+		if n, err := x.Int64(); err == nil {
+			return n
+		}
+		f, _ := x.Float64()
+		return f
+	case []any:
+		for i := range x {
+			x[i] = jsonValue(x[i])
+		}
+		return x
+	case map[string]any:
+		for k := range x {
+			x[k] = jsonValue(x[k])
+		}
+		return x
+	}
+	return v
 }

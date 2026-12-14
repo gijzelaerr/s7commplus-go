@@ -74,6 +74,8 @@ jobs:
           diff -u --strip-trailing-cr testdata/requests.json requests.json
           python integration/alarm_vectors.py > alarms.json
           diff -u --strip-trailing-cr testdata/alarms.json alarms.json
+          python integration/value_vectors.py > values.json
+          diff -u --strip-trailing-cr testdata/values.json values.json
       - name: The Go CLI against the emulator
         run: python integration/run.py
       - name: The Go CLI over TLS against the emulator

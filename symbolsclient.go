@@ -37,6 +37,8 @@ type Symbol struct {
 	Area         uint32
 	LIDs         []uint32
 	SoftDatatype byte
+	// StringLength is the declared length of a STRING or WSTRING (0: unknown).
+	StringLength int
 }
 
 // Address is the symbol's address for ReadMulti and WriteMulti.
@@ -76,7 +78,7 @@ func (c *Client) Symbols() ([]Symbol, error) {
 	var out []Symbol
 	for _, r := range roots {
 		for _, leaf := range Leaves(types, r.typeID) {
-			out = append(out, Symbol{Name: r.name + leaf.Name, Area: r.area, LIDs: leaf.LIDs, SoftDatatype: leaf.SoftDatatype})
+			out = append(out, Symbol{Name: r.name + leaf.Name, Area: r.area, LIDs: leaf.LIDs, SoftDatatype: leaf.SoftDatatype, StringLength: leaf.StringLength})
 		}
 	}
 	return out, nil
