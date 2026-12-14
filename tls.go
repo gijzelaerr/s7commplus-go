@@ -162,7 +162,8 @@ func (c *Client) startTLS(host string, deadline time.Time) error {
 	if _, _, err := c.awaitReply(p, deadline); err != nil {
 		return fmt.Errorf("InitSSL: %w", err)
 	}
-	conn := tls.Client(&cotpConn{iso: c.conn}, config)
+	c.cotp = &cotpConn{iso: c.conn}
+	conn := tls.Client(c.cotp, config)
 	_ = conn.SetDeadline(deadline)
 	if err := conn.Handshake(); err != nil {
 		if errors.Is(err, ErrCertificate) || errors.Is(err, ErrTimeout) {

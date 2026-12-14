@@ -426,6 +426,35 @@ def symbolic(check: list[str], port: int, server: S7CommPlusServer) -> None:
     expect(unknown.returncode == 1, "read-tag of an unknown name fails", unknown)
 
 
+def subscription(check: list[str], port: int, server: S7CommPlusServer) -> None:
+    """A data subscription over TLS: every item first, then only the one the emulator changed."""
+    label = check[0]
+    process = subprocess.Popen(
+        [str(CLI), *check, "--emulator", "127.0.0.1", str(port), "subscribe", "2", "0x8A0E0001:3:0:2", "0x8A0E0001:3:2:2"],
+        encoding="utf-8",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert process.stdout is not None
+        db = server.get_db(1)
+        assert db is not None
+        before = bytes(db.data[:4])
+        first = process.stdout.readline().strip()
+        expect(first == f"1={before[:2].hex()} 2={before[2:].hex()}", f"{label}: first notification over TLS: {first!r}")
+        db.data[2:4] = bytes(b ^ 0xFF for b in before[2:])
+        second = process.stdout.readline().strip()
+        expect(second == f"2={(bytes(b ^ 0xFF for b in before[2:])).hex()}", f"{label}: notification of the changed item: {second!r}")
+        _, stderr = process.communicate(timeout=30)
+        expect(process.returncode == 0, f"{label}: subscribe over TLS exits cleanly: {stderr.strip()!r}")
+        db.data[2:4] = before[2:]
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+
 def main() -> None:
     subprocess.run(["go", "build", "-o", str(CLI), "./cmd/s7commplus-cli"], cwd=ROOT, check=True)
     with tempfile.TemporaryDirectory() as temporary:
@@ -475,6 +504,7 @@ def main() -> None:
                     many,
                 )
                 symbolic(check, port, server)
+                subscription(check, port, server)
             missing = cli(["--insecure"], port, "read", "99", "0", "1")
             expect(missing.returncode == 1 and "PLC returned 0x" in missing.stderr, "a read of a missing DB is refused", missing)
             wrong = cli(["--pin", "00" * 32], port, "browse")

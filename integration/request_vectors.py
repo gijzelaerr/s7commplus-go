@@ -20,7 +20,8 @@ from s7commplus._handshake import (
 )
 from s7commplus.legitimation import build_legacy_response, build_new_response
 from s7commplus.v1_session_key.keys import KeyFamily, get_public_key
-from s7commplus.connection import S7CommPlusConnection
+from s7commplus.connection import S7CommPlusConnection, _build_subscription_credit_frame
+from s7commplus.subscription import SubscriptionItem, build_delete_subscription_request, build_subscription_request
 from s7commplus.protocol import DataType, ProtocolVersion
 
 V1, V2 = ProtocolVersion.V1, ProtocolVersion.V2
@@ -103,6 +104,29 @@ def cases() -> list[dict[str, object]]:
             session=0x70000123, password="sécret", username=user, challenge=challenge.hex(), oms=oms.hex(),
         )
     add("legitimation", _build_v1_legitimation_payload(0x70000123, 5, bytes(range(248)), KeyFamily.S7_1500), session=0x70000123, blob=bytes(range(248)).hex())
+    subscription_items = [
+        SubscriptionItem(0x8A0E0001, (3, 0, 4)),
+        SubscriptionItem(82, (1, 7), symbol_crc=0x12345678, reference_id=9),
+        SubscriptionItem(0x8A0E0002, (5,), access_sub_area=0x99),
+    ]
+    payload, tail = build_subscription_request(0x70000123, subscription_items, cycle_ms=250, credit_limit=-1, change_counter=3)
+    add(
+        "subscription create",
+        payload,
+        tail=tail,
+        container=0x70000123,
+        cycle_ms=250,
+        credit_limit=-1,
+        change_counter=3,
+        items=[[i.access_area, list(i.lids), i.access_sub_area or 0, i.symbol_crc, i.reference_id] for i in subscription_items],
+    )
+    for version, fixed in ((V1, True), (V2, False)):
+        add(f"subscription delete fixed={fixed}", build_delete_subscription_request(0x70000456, version), fixed=fixed, object=0x70000456)
+    add(
+        "subscription credit",
+        _build_subscription_credit_frame(0x70000456, 15, 9, 0x70000123, None, V1, None),
+        object=0x70000456, session=0x70000123, sequence=9,
+    )
     return out
 
 

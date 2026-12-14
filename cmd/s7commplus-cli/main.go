@@ -21,6 +21,7 @@
 //	read-lids-multi AREA:LID:LID...    one line per variable
 //	write-lids-multi AREA:LID:LID=HEX...  one line per variable
 //	read-tags BLOCK.TAG...             one line per tag
+//	subscribe COUNT AREA:LID:LID...    COUNT notifications, "REF=HEX" per item, then unsubscribe
 //
 // The multi-item commands print, per item in order, the bytes as hex (read-multi), the
 // datatype and bytes (read-lids-multi), ok (write-multi, write-lids-multi, which writes
@@ -55,6 +56,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	s7 "github.com/gijzelaerr/s7commplus-go"
@@ -65,7 +67,7 @@ const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request
 	"(read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
 	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
-	"write-lids-multi AREA:LID:LID=HEX...)"
+	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID...)"
 
 var errUsage = errors.New("usage")
 
@@ -475,6 +477,41 @@ func parseCommand(args []string) (command, error) {
 				fmt.Println(line)
 			}
 			return nil
+		}, nil
+	case name == "subscribe" && len(args) >= 2:
+		count, err := parseDecimal(args[0], 16)
+		if err != nil || count == 0 {
+			return nil, errUsage
+		}
+		var items []s7.SubscriptionItem
+		for _, a := range args[1:] {
+			address, err := parsePath(a)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, s7.SubscriptionItemOf(address))
+		}
+		return func(c *s7.Client) error {
+			id, err := c.Subscribe(items, &s7.SubscribeOptions{Cycle: 20 * time.Millisecond})
+			if err != nil {
+				return err
+			}
+			for i := uint64(0); i < count; i++ {
+				n, err := c.ReceiveNotification(5 * time.Second)
+				if err != nil {
+					return err
+				}
+				var parts []string
+				for _, it := range n.Items {
+					if it.Failed() {
+						parts = append(parts, fmt.Sprintf("%d=error %d", it.Reference, it.Status))
+					} else {
+						parts = append(parts, fmt.Sprintf("%d=%s", it.Reference, hex.EncodeToString(it.Value.Bytes())))
+					}
+				}
+				fmt.Println(strings.Join(parts, " "))
+			}
+			return c.Unsubscribe(id)
 		}, nil
 	case name == "type-of" && len(args) == 1:
 		area, err := parseNumber(args[0], 32)

@@ -14,6 +14,7 @@ usage: run.py
 """
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -197,11 +198,54 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
         mine = cli(port, "read", "7", "0", "4")
         expect(mine.stdout.strip() == "01020304", f"Go client reads the Python client's write: {mine.stdout!r}")
         expect(python_multi == go_multi, f"Python db_read_multi agrees with read-multi: {python_multi!r}")
+        subscription_checks(port, sessionkey)
     finally:
         if emulator.stdin is not None:
             emulator.stdin.close()
         emulator.wait(timeout=30)
 
+
+
+NOTIFICATIONS = 15
+
+
+def subscription_checks(port: int, sessionkey: bool) -> None:
+    """Subscribe with the Go client, change a value with the Python client, see only that item again."""
+    prefix = ["--emulator"] + (["--test-key2", KEY2.hex(), "--password", PASSWORD] if sessionkey else [])
+    items = ["0x8A0E0007:3:0:4", "0x8A0E0001:3:0:2", "0x8A0E0063:2"]
+    process = subprocess.Popen(
+        [str(CLI), *prefix, "127.0.0.1", str(port), "subscribe", str(NOTIFICATIONS), *items],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert process.stdout is not None
+        first = process.stdout.readline().strip()
+        expect(
+            re.fullmatch(r"1=01020304 2=[0-9a-f]{4} 3=error 19", first) is not None,
+            f"first notification carries every item: {first!r}",
+        )
+        # More notifications than the initial credit limit (10): the client must grant more.
+        client = Client()
+        client.connect("127.0.0.1", port=port, password=PASSWORD if sessionkey else None)
+        try:
+            later = []
+            for value in range(10, 10 + NOTIFICATIONS - 1):
+                client.db_write(7, 0, bytes([value]) * 4)
+                later.append(process.stdout.readline().strip())
+        finally:
+            client.disconnect()
+        expect(
+            later == [f"1={value:02x}{value:02x}{value:02x}{value:02x}" for value in range(10, 10 + NOTIFICATIONS - 1)],
+            f"later notifications carry only the changed item, past the credit limit: {later[:2]!r}...",
+        )
+        _, stderr = process.communicate(timeout=30)
+        expect(process.returncode == 0, f"subscribe unsubscribes and exits cleanly: {stderr.strip()!r}")
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
 
 def run_family00_checks() -> None:
     """A SessionKey session with a key of family 00 (S7-1500), split replies.
