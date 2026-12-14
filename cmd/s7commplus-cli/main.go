@@ -69,7 +69,7 @@ const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request
 	"(read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
 	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
-	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run | read-value NAME | write-value NAME JSON)"
+	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run | read-value NAME | write-value NAME JSON | device-info)"
 
 var errUsage = errors.New("usage")
 
@@ -514,6 +514,15 @@ func parseCommand(args []string) (command, error) {
 				fmt.Println(strings.Join(parts, " "))
 			}
 			return c.Unsubscribe(id)
+		}, nil
+	case name == "device-info" && len(args) == 0:
+		return func(c *s7.Client) error {
+			info, ok := c.DeviceInfo()
+			if !ok {
+				return errors.New("the PLC sent no device string")
+			}
+			fmt.Printf("%s\n%s\n%s\n%s\n", info.OrderNumber, info.Firmware, info.Name, info.Family)
+			return nil
 		}, nil
 	case name == "read-value" && len(args) == 1:
 		return func(c *s7.Client) error {

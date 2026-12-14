@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -128,6 +129,7 @@ type Client struct {
 	renewErr   error
 
 	subscriptions        map[uint32]*subscriptionState
+	pendingRestore       []pendingSubscription
 	alarmSubscriptions   map[uint32]bool
 	subscriptionCounter  byte
 	subscriptionRelation uint32
@@ -140,34 +142,66 @@ func Dial(ctx context.Context, address string, opts *Options) (*Client, error) {
 	if opts != nil {
 		o = *opts
 	}
-	o = o.withDefaults()
-	deadline := time.Now().Add(o.Timeout)
-	ctx, cancel := context.WithDeadline(ctx, deadline)
-	defer cancel()
-	conn, err := dialISO(ctx, address, o.Timeout)
-	if err != nil {
+	c := &Client{opts: o.withDefaults(), peer: address}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.open(ctx); err != nil {
 		return nil, err
 	}
-	c := &Client{opts: o, conn: conn, peer: address}
+	return c, nil
+}
+
+// open dials the PLC and sets up the session on a client whose session state is fresh.
+func (c *Client) open(ctx context.Context) error {
+	deadline := time.Now().Add(c.opts.Timeout)
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	conn, err := dialISO(ctx, c.peer, c.opts.Timeout)
+	if err != nil {
+		c.closed = true
+		return err
+	}
+	c.conn, c.closed = conn, false
 	c.stream = &pduStream{source: conn}
-	if o.TLS {
-		host, _, err := net.SplitHostPort(address)
+	if c.opts.TLS {
+		host, _, err := net.SplitHostPort(c.peer)
 		if err != nil {
-			host = address
+			host = c.peer
 		}
 		if err := c.startTLS(host, deadline); err != nil {
 			c.closeTransport()
-			return nil, err
+			return err
 		}
 	}
 	if err := c.setup(deadline); err != nil {
 		c.closeTransport()
-		return nil, err
+		return err
 	}
-	c.mu.Lock()
 	c.scheduleRenewal()
-	c.mu.Unlock()
-	return c, nil
+	return nil
+}
+
+// Reconnect closes the session, if it is still open, and sets up a new one with the
+// options of Dial; a password legitimates it again. Data subscriptions that were live
+// are kept for Resubscribe; alarm subscriptions must be created again, and queued
+// notifications are dropped. A failed attempt can be repeated.
+func (c *Client) Reconnect(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.conn != nil {
+		c.deleteSessionLocked()
+	}
+	c.closeTransport()
+	for id, state := range c.subscriptions {
+		c.pendingRestore = append(c.pendingRestore, pendingSubscription{id, state})
+	}
+	sort.Slice(c.pendingRestore, func(i, j int) bool { return c.pendingRestore[i].oldID < c.pendingRestore[j].oldID })
+	c.s = session{}
+	c.protectionLevel, c.notifications, c.lastHeader = nil, nil, ResponseHeader{}
+	c.tls, c.cotp, c.tlsState, c.peerFingerprint, c.omsSecret, c.legitimation = nil, nil, tls.ConnectionState{}, nil, nil, nil
+	c.renewErr = nil
+	c.subscriptions, c.alarmSubscriptions, c.subscriptionCounter, c.subscriptionRelation = nil, nil, 0, 0
+	return c.open(ctx)
 }
 
 // DialHostPort is Dial with a host and a port.
@@ -488,10 +522,15 @@ func (c *Client) Close() error {
 		c.closed = true
 		return nil
 	}
-	_ = c.conn.conn.SetWriteDeadline(time.Now().Add(time.Second))
-	_ = c.sendFrame(c.s.encodeDeleteSession())
+	c.deleteSessionLocked()
 	c.closeTransport()
 	return nil
+}
+
+// deleteSessionLocked ends the session with a DeleteObject, best effort.
+func (c *Client) deleteSessionLocked() {
+	_ = c.conn.conn.SetWriteDeadline(time.Now().Add(time.Second))
+	_ = c.sendFrame(c.s.encodeDeleteSession())
 }
 
 // ProtocolVersion is the session's frame version (1, 2 or 3).

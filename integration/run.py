@@ -230,6 +230,37 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
         expect(mine.stdout.strip() == "01020304", f"Go client reads the Python client's write: {mine.stdout!r}")
         expect(python_multi == go_multi, f"Python db_read_multi agrees with read-multi: {python_multi!r}")
         subscription_checks(port, sessionkey)
+        device = cli(port, "device-info")
+        python_client = Client()
+        python_client.connect("127.0.0.1", port=port, password=PASSWORD if sessionkey else None)
+        try:
+            info = python_client.device_info
+        finally:
+            python_client.disconnect()
+        if info is None:
+            expect(
+                device.returncode == 1 and "no device string" in device.stderr,
+                "device-info: like the Python client, no device string from this emulator",
+            )
+        else:
+            expect(
+                device.stdout.splitlines() == [info.order_number, info.firmware, info.name or "", info.family or ""],
+                f"device-info agrees with the Python client: {device.stdout.splitlines()!r}",
+            )
+        if not sessionkey:
+            api = subprocess.run(
+                ["go", "test", "-count=1", "-v", "-run", "TestEmulator", "."],
+                cwd=ROOT,
+                env={**os.environ, "S7COMMPLUS_EMULATOR": f"127.0.0.1:{port}"},
+                capture_output=True,
+                text=True,
+                timeout=300,
+                check=False,
+            )
+            expect(
+                api.returncode == 0 and "--- PASS: TestEmulatorReconnect" in api.stdout,
+                f"Reconnect and Resubscribe against the emulator: {api.stdout[-500:]}{api.stderr[-500:]}",
+            )
         device_checks(port, sessionkey)
         alarms = cli(port, "alarms")
         expect(alarms.returncode == 0 and alarms.stdout == "", f"alarms: the emulator has no active alarms: {alarms.stderr!r}")
