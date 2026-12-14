@@ -16,7 +16,7 @@ from typing import Any
 from s7commplus.typeinfo import Softdatatype as S
 from s7commplus.values import assemble, decode, encode, split
 
-EPOCH = datetime.datetime(1970, 1, 1)
+EPOCH = datetime.datetime(1970, 1, 1)  # noqa: DTZ001 - s7commplus DTL values are naive
 
 
 def tag(value: Any) -> Any:

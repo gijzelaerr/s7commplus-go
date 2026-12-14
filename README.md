@@ -22,7 +22,12 @@ STOP. `ReadValue` and `WriteValue` read and write tags, structs and arrays by na
 values (bool, int64, uint64, float32/64, string, time.Time, time.Duration, maps and slices),
 with the conversions s7commplus's `values` module makes. `Reconnect` sets up a new session
 with the same options and `Resubscribe` brings back the data subscriptions of the old one;
-`DeviceInfo` names the CPU from its device string. Nothing has been run against a real controller, and the emulator does not
+`DeviceInfo` names the CPU from its device string. `ProgramObjects` lists every block and
+UDT of the program, and `ExploreXML` decompresses the XML metadata of an EXPLORE reply.
+Controllers compress that XML against Siemens preset dictionaries, which this module does
+not ship (the known ones come from thomas-v2/S7CommPlusDriver under the LGPL-3.0): load
+them with `LoadZlibDictionaries`, for example from the `zlib_dicts` directory of the
+s7commplus Python package. Nothing has been run against a real controller, and the emulator does not
 serve alarms: alarm decoding is checked against the Python client's on built messages. Do not connect this to production equipment: test
 only against an isolated, non-safety-critical controller.
 

@@ -69,7 +69,7 @@ const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request
 	"(read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
 	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
-	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run | read-value NAME | write-value NAME JSON | device-info)"
+	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run | read-value NAME | write-value NAME JSON | device-info | program-objects | explore-xml DICTDIR RID [ATTR...])"
 
 var errUsage = errors.New("usage")
 
@@ -514,6 +514,49 @@ func parseCommand(args []string) (command, error) {
 				fmt.Println(strings.Join(parts, " "))
 			}
 			return c.Unsubscribe(id)
+		}, nil
+	case name == "program-objects" && len(args) == 0:
+		return func(c *s7.Client) error {
+			objects, err := c.ProgramObjects()
+			if err != nil {
+				return err
+			}
+			for _, o := range objects {
+				number := "-"
+				if n, ok := o.Number(); ok {
+					number = strconv.FormatUint(uint64(n), 10)
+				}
+				fmt.Printf("%08x %d %s %s\n", o.RelationID, o.ClassID, number, o.Name)
+			}
+			return nil
+		}, nil
+	case name == "explore-xml" && len(args) >= 2:
+		rid, err := parseNumber(args[1], 32)
+		if err != nil {
+			return nil, errUsage
+		}
+		var attributes []uint32
+		for _, a := range args[2:] {
+			n, err := parseNumber(a, 32)
+			if err != nil {
+				return nil, errUsage
+			}
+			attributes = append(attributes, uint32(n))
+		}
+		return func(c *s7.Client) error {
+			dicts, err := s7.LoadZlibDictionaries(args[0])
+			if err != nil {
+				return err
+			}
+			xml, ok, err := c.ExploreXML(uint32(rid), attributes, dicts)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return errors.New("no zlib stream in the reply")
+			}
+			fmt.Print(xml)
+			return nil
 		}, nil
 	case name == "device-info" && len(args) == 0:
 		return func(c *s7.Client) error {

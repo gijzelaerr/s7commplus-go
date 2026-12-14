@@ -262,6 +262,8 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
                 f"Reconnect and Resubscribe against the emulator: {api.stdout[-500:]}{api.stderr[-500:]}",
             )
         device_checks(port, sessionkey)
+        if not sessionkey:
+            program_checks(port)
         alarms = cli(port, "alarms")
         expect(alarms.returncode == 0 and alarms.stdout == "", f"alarms: the emulator has no active alarms: {alarms.stderr!r}")
         refused = cli(port, "subscribe-alarms", "1")
@@ -273,6 +275,36 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
         if emulator.stdin is not None:
             emulator.stdin.close()
         emulator.wait(timeout=30)
+
+
+def program_checks(port: int) -> None:
+    """program-objects and explore-xml, compared with the Python client."""
+    import s7commplus.zlib_dicts
+
+    client = Client()
+    client.connect("127.0.0.1", port=port)
+    try:
+        python_objects = client.program_objects()
+        python_xml = client.explore_xml(0x8A0E0001)
+    finally:
+        client.disconnect()
+    objects = cli(port, "program-objects")
+    expected = [f"{o.rid:08x} {o.class_id} {'-' if o.number is None else o.number} {o.name}".rstrip() for o in python_objects]
+    expect(
+        objects.returncode == 0 and [line.rstrip() for line in objects.stdout.splitlines()] == expected and expected,
+        f"program-objects agrees with the Python client: {objects.stdout!r} {objects.stderr!r} vs {expected!r}",
+    )
+    dicts = str(Path(s7commplus.zlib_dicts.__file__).parent)
+    xml = cli(port, "explore-xml", dicts, "0x8A0E0001")
+    expect(
+        python_xml is not None and xml.returncode == 0 and xml.stdout == python_xml,
+        f"explore-xml of DB1 agrees with the Python client: {xml.stdout[:200]!r} {xml.stderr!r} vs {(python_xml or '')[:200]!r}",
+    )
+    none = cli(port, "explore-xml", str(Path(tempfile.mkdtemp())), "0x8A0E0001")
+    expect(
+        none.returncode == 1 and "no zlib stream" in none.stderr,
+        f"explore-xml without the dictionaries finds no stream: {none.stderr.strip()!r}",
+    )
 
 
 def device_checks(port: int, sessionkey: bool) -> None:
