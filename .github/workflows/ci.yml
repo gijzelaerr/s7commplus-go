@@ -76,6 +76,9 @@ jobs:
           diff -u --strip-trailing-cr testdata/alarms.json alarms.json
           python integration/value_vectors.py > values.json
           diff -u --strip-trailing-cr testdata/values.json values.json
+          python integration/comment_vectors.py > comments.json
+          diff -u --strip-trailing-cr testdata/comments.json comments.json
+          git diff --exit-code testdata/comment_dicts
           python integration/devices_table.py > devices_table.go.new
           diff -u --strip-trailing-cr devices_table.go devices_table.go.new
       - name: The Go CLI against the emulator

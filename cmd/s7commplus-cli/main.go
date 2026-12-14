@@ -69,7 +69,7 @@ const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request
 	"(read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
 	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
-	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run | read-value NAME | write-value NAME JSON | device-info | program-objects | explore-xml DICTDIR RID [ATTR...])"
+	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run | read-value NAME | write-value NAME JSON | device-info | program-objects | explore-xml DICTDIR RID [ATTR...] | comments DICTDIR)"
 
 var errUsage = errors.New("usage")
 
@@ -556,6 +556,23 @@ func parseCommand(args []string) (command, error) {
 				return errors.New("no zlib stream in the reply")
 			}
 			fmt.Print(xml)
+			return nil
+		}, nil
+	case name == "comments" && len(args) == 1:
+		return func(c *s7.Client) error {
+			dicts, err := s7.LoadZlibDictionaries(args[0])
+			if err != nil {
+				return err
+			}
+			comments, err := c.GetComments(dicts, 1_000_000, 64)
+			if err != nil {
+				return err
+			}
+			for _, name := range comments.Names() {
+				text, _ := comments.Get(name)
+				quoted, _ := json.Marshal(text)
+				fmt.Printf("%s %s\n", name, quoted)
+			}
 			return nil
 		}, nil
 	case name == "device-info" && len(args) == 0:

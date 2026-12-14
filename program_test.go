@@ -91,7 +91,7 @@ func TestFindAndDecompress(t *testing.T) {
 	}
 	dir := t.TempDir()
 	name := filepath.Join(dir, "x_Test.xml")
-	if err := os.WriteFile(name, dict, 0o600); err != nil {
+	if err := os.WriteFile(name, append(dict, '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	dicts, err := LoadZlibDictionaries(dir)

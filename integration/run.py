@@ -286,6 +286,7 @@ def program_checks(port: int) -> None:
     try:
         python_objects = client.program_objects()
         python_xml = client.explore_xml(0x8A0E0001)
+        python_comments = client.get_comments()
     finally:
         client.disconnect()
     objects = cli(port, "program-objects")
@@ -299,6 +300,12 @@ def program_checks(port: int) -> None:
     expect(
         python_xml is not None and xml.returncode == 0 and xml.stdout == python_xml,
         f"explore-xml of DB1 agrees with the Python client: {xml.stdout[:200]!r} {xml.stderr!r} vs {(python_xml or '')[:200]!r}",
+    )
+    comments = cli(port, "comments", dicts)
+    expect(
+        comments.returncode == 0
+        and comments.stdout.splitlines() == [f"{name} {json.dumps(text)}" for name, text in python_comments.items()],
+        f"comments agree with the Python client: {comments.stdout!r} {comments.stderr!r} vs {dict(python_comments)!r}",
     )
     none = cli(port, "explore-xml", str(Path(tempfile.mkdtemp())), "0x8A0E0001")
     expect(

@@ -27,7 +27,9 @@ UDT of the program, and `ExploreXML` decompresses the XML metadata of an EXPLORE
 Controllers compress that XML against Siemens preset dictionaries, which this module does
 not ship (the known ones come from thomas-v2/S7CommPlusDriver under the LGPL-3.0): load
 them with `LoadZlibDictionaries`, for example from the `zlib_dicts` directory of the
-s7commplus Python package. Nothing has been run against a real controller, and the emulator does not
+s7commplus Python package. With them, `GetComments` resolves the comments typed in TIA Portal
+onto the names the tag browse gives, as s7commplus `get_comments` does (`ParseBlockInterface`
+and `CommentCollector` are the I/O-free parts). Nothing has been run against a real controller, and the emulator does not
 serve alarms: alarm decoding is checked against the Python client's on built messages. Do not connect this to production equipment: test
 only against an isolated, non-safety-critical controller.
 

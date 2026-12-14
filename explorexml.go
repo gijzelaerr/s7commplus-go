@@ -16,17 +16,26 @@ import (
 	"unicode/utf8"
 )
 
+// ZlibDictionary is a zlib preset dictionary and the kind of document it compresses,
+// e.g. "LineComm" or "DebugInfo IntfDesc".
+type ZlibDictionary struct {
+	Kind    string
+	Version uint32
+	Data    []byte
+}
+
 // ZlibDictionaries maps the Adler-32 of a zlib preset dictionary to the dictionary.
 //
 // S7-1200/1500 controllers compress XML metadata (interfaces, comments, ...) against
 // Siemens preset dictionaries. This module ships none: the known ones come from
 // thomas-v2/S7CommPlusDriver under the LGPL-3.0. Load them with LoadZlibDictionaries,
 // e.g. from the zlib_dicts directory of the s7commplus Python package.
-type ZlibDictionaries map[uint32][]byte
+type ZlibDictionaries map[uint32]ZlibDictionary
 
-// LoadZlibDictionaries reads every *.xml file of dir as a preset dictionary, keyed by
-// its Adler-32, without the file's trailing newlines. A file named <adler32 hex>_...
-// must match its name.
+// LoadZlibDictionaries reads every *.xml file of dir as a preset dictionary, without the
+// file's trailing newlines. Files are named as in s7commplus, {adler32}_{kind}_{version}.xml
+// (an underscore in the kind stands for a space); the Adler-32 must match the name. A
+// file named otherwise is keyed by its checksum and has no kind.
 func LoadZlibDictionaries(dir string) (ZlibDictionaries, error) {
 	paths, err := filepath.Glob(filepath.Join(dir, "*.xml"))
 	if err != nil {
@@ -43,12 +52,24 @@ func LoadZlibDictionaries(dir string) (ZlibDictionaries, error) {
 		data = bytes.TrimRight(data, "\n")
 		sum := adler32.Checksum(data)
 		base := filepath.Base(p)
-		if prefix, _, ok := strings.Cut(base, "_"); ok {
-			if named, err := strconv.ParseUint(prefix, 16, 32); err == nil && uint32(named) != sum {
-				return nil, fmt.Errorf("zlib dictionary %s: Adler-32 is %08x, not %s", base, sum, prefix)
+		d := ZlibDictionary{Data: data}
+		if prefix, rest, ok := strings.Cut(strings.TrimSuffix(base, ".xml"), "_"); ok {
+			if named, err := strconv.ParseUint(prefix, 16, 32); err == nil {
+				if uint32(named) != sum {
+					return nil, fmt.Errorf("zlib dictionary %s: Adler-32 is %08x, not %s", base, sum, prefix)
+				}
+				if i := strings.LastIndexByte(rest, '_'); i >= 0 {
+					if v, err := strconv.ParseUint(rest[i+1:], 16, 32); err == nil {
+						d.Kind = strings.ReplaceAll(rest[:i], "_", " ")
+						d.Version = uint32(v)
+					}
+				}
 			}
 		}
-		out[sum] = data
+		if _, dup := out[sum]; dup {
+			return nil, fmt.Errorf("zlib dictionary %s repeats Adler-32 %08x", base, sum)
+		}
+		out[sum] = d
 	}
 	return out, nil
 }
@@ -69,10 +90,14 @@ func DecompressBlob(data []byte, dicts ZlibDictionaries) (string, error) {
 		if !ok {
 			return "", fmt.Errorf("%w: adler32=0x%08x", ErrUnknownDictionary, id)
 		}
-		// The raw deflate stream after the header; like s7commplus, the trailing
-		// Adler-32 is not checked.
-		r := flate.NewReaderDict(bytes.NewReader(data[6:]), dict)
+		// The raw deflate stream after the header. Like s7commplus (zlib's
+		// decompressobj), the trailing Adler-32 is not checked and a stream cut short
+		// gives what it holds.
+		r := flate.NewReaderDict(bytes.NewReader(data[6:]), dict.Data)
 		out, err = io.ReadAll(r)
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			err = nil
+		}
 	} else {
 		var r io.ReadCloser
 		r, err = zlib.NewReader(bytes.NewReader(data))
@@ -87,6 +112,35 @@ func DecompressBlob(data []byte, dicts ZlibDictionaries) (string, error) {
 		return "", errors.New("decompressed blob is not UTF-8")
 	}
 	return string(out), nil
+}
+
+// PresetStream is a decompressed preset-dictionary zlib stream.
+type PresetStream struct {
+	Kind    string
+	Version uint32
+	Text    string
+}
+
+// PresetStreams decompresses every preset-dictionary zlib stream in data that names a
+// dictionary of dicts, in order (s7commplus iter_preset_streams). A header that does
+// not decode, often one inside compressed data, and an empty document are skipped.
+func PresetStreams(data []byte, dicts ZlibDictionaries) []PresetStream {
+	var out []PresetStream
+	for pos := 0; pos+6 <= len(data); pos++ {
+		if data[pos] != 0x78 || data[pos+1]&0x20 == 0 || binary.BigEndian.Uint16(data[pos:])%31 != 0 {
+			continue
+		}
+		d, ok := dicts[binary.BigEndian.Uint32(data[pos+2:])]
+		if !ok {
+			continue
+		}
+		text, err := DecompressBlob(data[pos:], dicts)
+		if err != nil || text == "" {
+			continue
+		}
+		out = append(out, PresetStream{Kind: d.Kind, Version: d.Version, Text: text})
+	}
+	return out
 }
 
 // FindAndDecompress decompresses the first zlib stream found in an EXPLORE reply: a
