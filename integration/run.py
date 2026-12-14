@@ -258,8 +258,10 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
                 check=False,
             )
             expect(
-                api.returncode == 0 and "--- PASS: TestEmulatorReconnect" in api.stdout,
-                f"Reconnect and Resubscribe against the emulator: {api.stdout[-500:]}{api.stderr[-500:]}",
+                api.returncode == 0
+                and "--- PASS: TestEmulatorReconnect" in api.stdout
+                and "--- PASS: TestEmulatorAutoReconnect" in api.stdout,
+                f"Reconnect, Resubscribe and auto-reconnect against the emulator: {api.stdout[-800:]}{api.stderr[-500:]}",
             )
         device_checks(port, sessionkey)
         if not sessionkey:

@@ -133,7 +133,12 @@ func variableReply(body []byte, operation string) (Value, error) {
 // ReadIdentification reads the CPU's four I&M records and its module name, one request
 // each, as TIA Portal's "Online & diagnostics" page does. A read the PLC refuses leaves
 // its fields nil.
-func (c *Client) ReadIdentification() (Identification, error) {
+func (c *Client) ReadIdentification() (id Identification, err error) {
+	err = c.autoRetry(func() error { id, err = c.readIdentification(); return err })
+	return id, err
+}
+
+func (c *Client) readIdentification() (Identification, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var id Identification
@@ -177,7 +182,12 @@ func (c *Client) ReadIdentification() (Identification, error) {
 }
 
 // PLCTime reads the PLC's clock, which counts nanoseconds since 1970 in UTC.
-func (c *Client) PLCTime() (time.Time, error) {
+func (c *Client) PLCTime() (t time.Time, err error) {
+	err = c.autoRetry(func() error { t, err = c.plcTime(); return err })
+	return t, err
+}
+
+func (c *Client) plcTime() (time.Time, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	r, err := c.exchange(FunctionGetVarSubstreamed, buildGetVarSubstreamedPayload(IDNativeTheCPUCommon, IDCPUCommonTime, false), 4)

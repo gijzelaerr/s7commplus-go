@@ -1093,7 +1093,7 @@ type valuePlan struct {
 }
 
 func (c *Client) planValues(names []string) ([]valuePlan, error) {
-	symbols, err := c.Symbols()
+	symbols, err := c.symbols()
 	if err != nil {
 		return nil, err
 	}
@@ -1125,7 +1125,12 @@ func (c *Client) planValues(names []string) ([]valuePlan, error) {
 // one batch (split over several requests when large): a leaf gives DecodeTagValue's
 // value, a struct a map[string]any, an array a []any (see AssembleValue). A PLC error
 // for any leaf fails the call.
-func (c *Client) ReadValues(names []string) ([]any, error) {
+func (c *Client) ReadValues(names []string) (values []any, err error) {
+	err = c.autoRetry(func() error { values, err = c.readValues(names); return err })
+	return values, err
+}
+
+func (c *Client) readValues(names []string) ([]any, error) {
 	plans, err := c.planValues(names)
 	if err != nil {
 		return nil, err
@@ -1136,7 +1141,7 @@ func (c *Client) ReadValues(names []string) ([]any, error) {
 			addresses = append(addresses, s.Address())
 		}
 	}
-	results, err := c.ReadMulti(addresses)
+	results, err := c.readMulti(addresses)
 	if err != nil {
 		return nil, err
 	}
@@ -1165,7 +1170,8 @@ func (c *Client) ReadValues(names []string) ([]any, error) {
 
 // ReadValue reads one tag, struct or array by name; see ReadValues.
 func (c *Client) ReadValue(name string) (any, error) {
-	values, err := c.ReadValues([]string{name})
+	var values []any
+	err := c.autoRetry(func() (err error) { values, err = c.readValues([]string{name}); return err })
 	if err != nil {
 		return nil, err
 	}

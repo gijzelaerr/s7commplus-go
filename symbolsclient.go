@@ -19,7 +19,7 @@ func (c *Client) TypeInformation() ([]TypeObject, error) {
 // TypeInfoID is the type-info id of a data block or other access area: the relation id
 // its LID 1 holds (s7commplus _read_typeinfo_rid).
 func (c *Client) TypeInfoID(area uint32) (uint32, error) {
-	v, err := c.Read(Address{Area: area, LIDs: []uint32{1}})
+	v, err := c.read(Address{Area: area, LIDs: []uint32{1}})
 	if err != nil {
 		return 0, err
 	}
@@ -46,7 +46,12 @@ func (s Symbol) Address() Address { return Address{Area: s.Area, LIDs: s.LIDs} }
 
 // Symbols lists every leaf of every data block. A block whose LID 1 the PLC does not
 // give is left out, as s7commplus does.
-func (c *Client) Symbols() ([]Symbol, error) {
+func (c *Client) Symbols() (symbols []Symbol, err error) {
+	err = c.autoRetry(func() error { symbols, err = c.symbols(); return err })
+	return symbols, err
+}
+
+func (c *Client) symbols() ([]Symbol, error) {
 	blocks, err := c.ListDataBlocks()
 	if err != nil {
 		return nil, err
@@ -146,22 +151,30 @@ func (c *Client) ResolveTags(tags []string) ([]Address, error) {
 
 // ReadTag reads a tag by name, Block.Member[index]...: the block's type information
 // gives the LID path, then a symbolic read.
-func (c *Client) ReadTag(tag string) (Value, error) {
-	addresses, err := c.ResolveTags([]string{tag})
-	if err != nil {
-		return Value{}, err
-	}
-	return c.Read(addresses[0])
+func (c *Client) ReadTag(tag string) (v Value, err error) {
+	err = c.autoRetry(func() error {
+		addresses, err := c.ResolveTags([]string{tag})
+		if err != nil {
+			return err
+		}
+		v, err = c.read(addresses[0])
+		return err
+	})
+	return v, err
 }
 
 // ReadTags reads several tags by name in as few requests as the limits allow: per tag,
 // its value or its PLC error.
-func (c *Client) ReadTags(tags []string) ([]ItemResult, error) {
-	addresses, err := c.ResolveTags(tags)
-	if err != nil {
-		return nil, err
-	}
-	return c.ReadMulti(addresses)
+func (c *Client) ReadTags(tags []string) (results []ItemResult, err error) {
+	err = c.autoRetry(func() error {
+		addresses, err := c.ResolveTags(tags)
+		if err != nil {
+			return err
+		}
+		results, err = c.readMulti(addresses)
+		return err
+	})
+	return results, err
 }
 
 // WriteTags writes typed values to several tags by name (the PValue type given, as in

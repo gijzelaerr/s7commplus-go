@@ -31,6 +31,9 @@ s7commplus Python package. With them, `GetComments` resolves the comments typed 
 onto the names the tag browse gives, as s7commplus `get_comments` does (`ParseBlockInterface`
 and `CommentCollector` are the I/O-free parts). `SecuredSession`, `ServerSessionRoles`,
 `SessionOMSVersion` and `SessionKeyFingerprint` report what the PLC said about the session.
+With `Options.AutoReconnect`, a read that finds the connection dropped reconnects once and
+runs again; writes are never replayed, and a session with subscriptions is not rebuilt
+behind the caller's back.
 Nothing has been run against a real controller, and the emulator does not
 serve alarms: alarm decoding is checked against the Python client's on built messages. Do not connect this to production equipment: test
 only against an isolated, non-safety-critical controller.
