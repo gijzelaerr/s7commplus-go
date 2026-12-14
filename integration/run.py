@@ -314,8 +314,30 @@ def program_checks(port: int) -> None:
     )
 
 
+def session_info_checks(port: int, sessionkey: bool) -> None:
+    """secured, roles, OMS version and SessionKey fingerprint, compared with the Python client."""
+    client = Client()
+    client.connect("127.0.0.1", port=port, password=PASSWORD if sessionkey else None)
+    try:
+        oms = client.session_oms_version
+        expected = [
+            f"secured {'true' if client.secured_session else 'false'}",
+            f"roles {'-' if client.server_session_roles is None else client.server_session_roles}",
+            "oms -" if oms is None else f"oms {oms[0]} {'-' if oms[1] is None else oms[1]}",
+            f"session-key {client.session_key_fingerprint or '-'}",
+        ]
+    finally:
+        client.disconnect()
+    info = cli(port, "session-info")
+    expect(
+        info.returncode == 0 and info.stdout.splitlines() == expected,
+        f"session-info agrees with the Python client: {info.stdout!r} {info.stderr!r} vs {expected!r}",
+    )
+
+
 def device_checks(port: int, sessionkey: bool) -> None:
     """Identification, the PLC clock and RUN/STOP, compared with the Python client."""
+    session_info_checks(port, sessionkey)
     ident = cli(port, "identification")
     fields = dict(line.split(" ", 1) for line in ident.stdout.splitlines())
     client = Client()

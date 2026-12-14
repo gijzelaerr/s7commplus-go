@@ -69,7 +69,7 @@ const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request
 	"(read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
 	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
-	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run | read-value NAME | write-value NAME JSON | device-info | program-objects | explore-xml DICTDIR RID [ATTR...] | comments DICTDIR)"
+	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run | read-value NAME | write-value NAME JSON | device-info | program-objects | explore-xml DICTDIR RID [ATTR...] | comments DICTDIR | session-info)"
 
 var errUsage = errors.New("usage")
 
@@ -572,6 +572,30 @@ func parseCommand(args []string) (command, error) {
 				text, _ := comments.Get(name)
 				quoted, _ := json.Marshal(text)
 				fmt.Printf("%s %s\n", name, quoted)
+			}
+			return nil
+		}, nil
+	case name == "session-info" && len(args) == 0:
+		return func(c *s7.Client) error {
+			fmt.Printf("secured %v\n", c.SecuredSession())
+			if roles, ok := c.ServerSessionRoles(); ok {
+				fmt.Printf("roles %d\n", roles)
+			} else {
+				fmt.Println("roles -")
+			}
+			if oms, ok := c.SessionOMSVersion(); ok {
+				project := "-"
+				if oms.Project != nil {
+					project = strconv.FormatUint(uint64(*oms.Project), 10)
+				}
+				fmt.Printf("oms %d %s\n", oms.System, project)
+			} else {
+				fmt.Println("oms -")
+			}
+			if fp, ok := c.SessionKeyFingerprint(); ok {
+				fmt.Printf("session-key %s\n", fp)
+			} else {
+				fmt.Println("session-key -")
 			}
 			return nil
 		}, nil
