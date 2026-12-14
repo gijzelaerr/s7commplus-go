@@ -1,0 +1,331 @@
+package s7commplus
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"unicode/utf8"
+
+	"github.com/gijzelaerr/s7commplus-go/vlq"
+)
+
+// session is the state of an S7CommPlus session and the I/O-free steps of its request
+// path, as s7commplus SessionCore keeps them: request numbering and framing, the
+// IntegrityId counters and the checks of a reply.
+type session struct {
+	id       uint32
+	sequence uint16
+	// version is the frame version of data requests: the version of the CreateObject
+	// reply, V2 over TLS.
+	version byte
+	tls     bool
+	// sessionKey is set once a V1 SessionKey setup is accepted: requests are then V3
+	// frames with an HMAC-SHA256 under its first 24 bytes.
+	sessionKey     []byte
+	withIntegrity  bool
+	integrityRead  uint32
+	integrityWrite uint32
+
+	createReturnValue    uint64
+	subscriptionID       uint32
+	serverSessionVersion []byte
+	fingerprint          string
+	challenge            []byte
+	role, roles          *uint32
+}
+
+// pending is a request that encodeRequest framed, for sending and checking its reply.
+type pending struct {
+	function uint16
+	sequence uint16
+	frame    []byte
+	// counter is the IntegrityId counter the request used: 0 none, 1 read, 2 write.
+	counter int
+}
+
+func (s *session) nextSequence() uint16 {
+	seq := s.sequence
+	s.sequence++
+	return seq
+}
+
+func (s *session) usesIntegrityID() bool {
+	return s.withIntegrity && (s.version >= VersionV2 || s.sessionKey != nil)
+}
+
+// fixedQualifier says how read and write requests write their KeyQualifier: as a fixed
+// word in a V1 session, as a VLQ in a V2 or SessionKey session.
+func (s *session) fixedQualifier() bool {
+	return s.version == VersionV1 && s.sessionKey == nil
+}
+
+// frameRequest wraps a request in its frame: V3 with the HMAC envelope in a SessionKey
+// session, the session's version otherwise.
+func frameRequest(request []byte, version byte, sessionKey []byte) []byte {
+	if sessionKey != nil {
+		mac := hmac.New(sha256.New, sessionKey[:24])
+		mac.Write(request)
+		data := append([]byte{0x20}, mac.Sum(nil)...)
+		return encodeFrame(VersionV3, append(data, request...))
+	}
+	return encodeFrame(version, request)
+}
+
+// encodeRequest numbers and frames a request. With IntegrityId tracking the IntegrityId
+// goes before the payload's last integrityTail bytes (its fill).
+func (s *session) encodeRequest(function uint16, payload []byte, integrityTail int) pending {
+	seq := s.nextSequence()
+	flags := byte(0x36)
+	if s.sessionKey != nil || flags34Function(function) {
+		flags = 0x34
+	}
+	request := encodeRequestHeader(function, seq, s.id, flags)
+	p := pending{function: function, sequence: seq}
+	if s.usesIntegrityID() {
+		var id uint32
+		if readFunction(function) {
+			id, p.counter = s.integrityRead, 1
+		} else {
+			id, p.counter = s.integrityWrite, 2
+		}
+		if len(payload) >= integrityTail {
+			request = append(request, payload[:len(payload)-integrityTail]...)
+			request = vlq.AppendUint32(request, id)
+			request = append(request, payload[len(payload)-integrityTail:]...)
+		} else {
+			request = vlq.AppendUint32(request, id)
+			request = append(request, payload...)
+		}
+	} else {
+		request = append(request, payload...)
+	}
+	p.frame = frameRequest(request, s.version, s.sessionKey)
+	return p
+}
+
+// requestSent advances the IntegrityId counter the request used.
+func (s *session) requestSent(p pending) {
+	switch p.counter {
+	case 1:
+		s.integrityRead++
+	case 2:
+		s.integrityWrite++
+	}
+}
+
+// requestFrameOverhead is how many bytes a request frame adds to its payload: the frame
+// header and trailer, the request header, and in a session with IntegrityIds the
+// IntegrityId (at most five bytes), in a SessionKey session also the HMAC envelope.
+func (s *session) requestFrameOverhead() int {
+	overhead := 4 + 14 + 4
+	if s.usesIntegrityID() {
+		overhead += 5
+	}
+	if s.sessionKey != nil {
+		overhead += 33
+	}
+	return overhead
+}
+
+// checkReply checks that a reply message answers p and returns its header and payload.
+func (s *session) checkReply(p pending, message []byte) (ResponseHeader, []byte, error) {
+	h, err := decodeResponseHeader(message)
+	if err != nil {
+		return h, nil, err
+	}
+	if h.Function != p.function && h.Function != FunctionError {
+		return h, nil, protocolError("reply function 0x%04X does not answer function 0x%04X", h.Function, p.function)
+	}
+	if h.Sequence != p.sequence {
+		return h, nil, protocolError("reply sequence %d does not answer sequence %d", h.Sequence, p.sequence)
+	}
+	payload := message[10:]
+	if s.sessionKey != nil && len(payload) > 1 {
+		// A SessionKey reply starts with its IntegrityId (s7commplus
+		// _strip_response_integrity_id); the profiles where it follows the body come with
+		// the SessionKey support.
+		if _, n, err := vlq.DecodeUint32(payload); err == nil {
+			payload = payload[n:]
+		}
+	}
+	return h, payload, nil
+}
+
+// encodeCreateObject frames the CreateObject that opens a session: a NullServerSession
+// with the TIA-Portal-style client identification s7commplus sends (V1-initial S7-1200
+// firmware returns its ServerSessionVersion only for that, gijzelaerr/python-snap7#712).
+func (s *session) encodeCreateObject() pending {
+	seq := s.nextSequence()
+	r := encodeRequestHeader(FunctionCreateObject, seq, IDObjectNullServerSession, 0x36)
+	r = binary.BigEndian.AppendUint32(r, IDObjectServerSessionContain)
+	r = append(r, 0x00, TypeUDInt)
+	r = vlq.AppendUint32(r, 0)
+	r = append(r, 0, 0, 0, 0)
+	r = append(r, ElementStartOfObject)
+	r = binary.BigEndian.AppendUint32(r, IDGetNewRIDOnServer)
+	r = vlq.AppendUint32(r, IDClassServerSession)
+	r = vlq.AppendUint32(r, 0)
+	r = vlq.AppendUint32(r, 0)
+	wstring := func(id uint32, text string) {
+		r = append(r, ElementAttribute)
+		r = vlq.AppendUint32(r, id)
+		r = append(r, 0x00, TypeWString)
+		r = appendBytes(r, []byte(text))
+	}
+	const client = "s7commplus"
+	wstring(233, client)
+	wstring(289, "1:::6.0::"+client)
+	wstring(296, client)
+	wstring(297, "")
+	wstring(298, client)
+	r = append(r, ElementAttribute)
+	r = vlq.AppendUint32(r, 299)
+	r = append(r, 0x00, TypeUDInt)
+	r = vlq.AppendUint32(r, 1)
+	r = append(r, ElementAttribute)
+	r = vlq.AppendUint32(r, IDServerSessionClientRID)
+	r = append(r, 0x00, TypeRID, 0x80, 0xc3, 0xc9, 0x01)
+	wstring(301, "")
+	r = append(r, ElementStartOfObject)
+	r = binary.BigEndian.AppendUint32(r, IDGetNewRIDOnServer)
+	r = vlq.AppendUint32(r, IDClassSubscriptions)
+	r = vlq.AppendUint32(r, 0)
+	r = vlq.AppendUint32(r, 0)
+	wstring(233, "SubscriptionContainer")
+	r = append(r, ElementTerminatingObject, ElementTerminatingObject, 0, 0, 0, 0)
+	return pending{function: FunctionCreateObject, sequence: seq, frame: encodeFrame(VersionV1, r)}
+}
+
+// applyCreateObjectReply takes the session id, the protocol version and the session
+// attributes from the CreateObject reply (lean-s7commplus decodeCreateObjectReply).
+func (s *session) applyCreateObjectReply(version byte, payload []byte) error {
+	c := newCursor(payload)
+	rv, err := c.vu64()
+	if err != nil {
+		return fmt.Errorf("CreateObject reply: %w", err)
+	}
+	s.createReturnValue = rv
+	count, err := c.u8()
+	if err != nil {
+		return fmt.Errorf("CreateObject reply: %w", err)
+	}
+	if count == 0 {
+		if rv != 0 {
+			return &ReturnValueError{Operation: "CreateObject", Code: rv}
+		}
+		return protocolError("CreateObject reply carries no object id")
+	}
+	ids := make([]uint32, count)
+	for i := range ids {
+		if ids[i], err = c.vu32(); err != nil {
+			return fmt.Errorf("CreateObject reply: %w", err)
+		}
+	}
+	// Only the sign bit of the low 16 bits marks a refusal: a CPU 1512SP F-1 PN FW V2.6
+	// answers a usable CreateObject with 0x4000800000000011.
+	if rv&0x8000 != 0 {
+		return &ReturnValueError{Operation: "CreateObject", Code: rv}
+	}
+	items, err := decodeTree(c)
+	if err != nil {
+		return fmt.Errorf("CreateObject reply: %w", err)
+	}
+	ssv, ok := attributeBytes(IDServerSessionVersion, items, payload)
+	if !ok {
+		return protocolError("CreateObject reply has no ServerSessionVersion; S7CommPlus session setup cannot continue")
+	}
+	s.id = ids[0]
+	if len(ids) > 1 {
+		s.subscriptionID = ids[1]
+	}
+	s.version = version
+	s.serverSessionVersion = append([]byte(nil), ssv...)
+	for _, it := range items {
+		if it.Kind != ItemAttribute || it.Value.Kind == KindSparse {
+			continue
+		}
+		switch {
+		case it.ID == IDObjectVariableTypeName && s.fingerprint == "":
+			if text, ok := it.Value.Text(); ok && utf8.ValidString(text) && utf8.RuneCountInString(text) == 19 && []rune(text)[2] == ':' {
+				s.fingerprint = text
+			}
+		case it.ID == IDServerSessionRequest && s.challenge == nil && it.Value.Kind == KindArray && it.Value.Datatype == TypeUSInt:
+			s.challenge = append([]byte(nil), it.Value.Raw...)
+		case (it.ID == IDServerSessionRole || it.ID == IDServerSessionRoles) && it.Value.Kind == KindScalar && it.Value.Datatype == TypeUDInt:
+			v, _ := it.Value.Uint()
+			v32 := uint32(v)
+			if it.ID == IDServerSessionRole {
+				s.role = &v32
+			} else {
+				s.roles = &v32
+			}
+		}
+	}
+	return nil
+}
+
+// stripPaomString empties the PAOM device string (element 319) of a ServerSessionVersion
+// before it is echoed: real PLCs reject the echo with it, and TIA Portal strips it too
+// (s7commplus _strip_paom_string_in_session_version).
+func stripPaomString(ssv []byte) []byte {
+	needle := []byte{0x82, 0x3f, 0x00, TypeWString}
+	for i := 0; i+len(needle) <= len(ssv); i++ {
+		if string(ssv[i:i+len(needle)]) != string(needle) {
+			continue
+		}
+		after := i + len(needle)
+		length, n, err := vlq.DecodeUint32(ssv[after:])
+		if err != nil || uint64(after+n)+uint64(length) > uint64(len(ssv)) {
+			return ssv
+		}
+		out := append([]byte(nil), ssv[:after]...)
+		out = append(out, 0x00)
+		return append(out, ssv[after+n+int(length):]...)
+	}
+	return ssv
+}
+
+// encodeSessionSetup frames the SetMultiVariables that echoes the ServerSessionVersion,
+// and in a V1 SessionKey setup writes the SecurityKey to address 1830 as well. It is
+// always a V2 frame with transport flags 0x34 and no IntegrityId.
+func (s *session) encodeSessionSetup(securityKey []byte) pending {
+	seq := s.nextSequence()
+	r := encodeRequestHeader(FunctionSetMultiVariables, seq, s.id, 0x34)
+	r = binary.BigEndian.AppendUint32(r, s.id)
+	if securityKey != nil {
+		r = vlq.AppendUint32(r, 2)
+		r = vlq.AppendUint32(r, 2)
+		r = vlq.AppendUint32(r, IDSessionSetupLegitimation)
+		r = vlq.AppendUint32(r, IDServerSessionVersion)
+		r = vlq.AppendUint32(r, 1)
+		r = append(r, securityKey...)
+		r = vlq.AppendUint32(r, 2)
+	} else {
+		r = vlq.AppendUint32(r, 1)
+		r = vlq.AppendUint32(r, 1)
+		r = vlq.AppendUint32(r, IDServerSessionVersion)
+		r = vlq.AppendUint32(r, 1)
+	}
+	r = append(r, stripPaomString(s.serverSessionVersion)...)
+	r = append(r, 0x00)
+	r = encodeObjectQualifier(r, 0, s.version == VersionV1)
+	r = append(r, 0, 0, 0, 0)
+	return pending{function: FunctionSetMultiVariables, sequence: seq, frame: encodeFrame(VersionV2, r)}
+}
+
+// encodeInitSSL frames the InitSSL request that announces TLS.
+func (s *session) encodeInitSSL() pending {
+	seq := s.nextSequence()
+	r := encodeRequestHeader(FunctionInitSSL, seq, 0, 0x30)
+	r = append(r, 0, 0, 0, 0)
+	return pending{function: FunctionInitSSL, sequence: seq, frame: encodeFrame(VersionV1, r)}
+}
+
+// encodeDeleteSession frames the DeleteObject that ends the session.
+func (s *session) encodeDeleteSession() []byte {
+	seq := s.nextSequence()
+	r := encodeRequestHeader(FunctionDeleteObject, seq, s.id, 0x34)
+	r = append(r, 0, 0, 0, 0)
+	return encodeFrame(s.version, r)
+}

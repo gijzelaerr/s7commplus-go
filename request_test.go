@@ -1,0 +1,105 @@
+package s7commplus
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+// requestCase is one entry of testdata/requests.json, written by
+// integration/request_vectors.py from the Python s7commplus client.
+type requestCase struct {
+	Name       string      `json:"name"`
+	Hex        string      `json:"hex"`
+	Fixed      bool        `json:"fixed"`
+	Reads      [][3]uint32 `json:"reads"`
+	Writes     [][3]any    `json:"writes"`
+	Area       []uint32    `json:"area"`
+	Symbolic   [][3]any    `json:"symbolic"`
+	Object     uint32      `json:"object"`
+	Address    uint32      `json:"address"`
+	Attributes []uint32    `json:"attributes"`
+	Session    uint32      `json:"session"`
+	Sequence   uint16      `json:"sequence"`
+	SSV        string      `json:"ssv"`
+}
+
+func mustHex(t *testing.T, s string) []byte {
+	t.Helper()
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestRequestsMatchPython(t *testing.T) {
+	raw, err := os.ReadFile("testdata/requests.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []requestCase
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, tc := range cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			var got []byte
+			switch tc.Name {
+			case "read fixed=true", "read fixed=True", "read fixed=False":
+				var as []Address
+				for _, r := range tc.Reads {
+					as = append(as, DBAddress(uint16(r[0]), r[1], r[2]))
+				}
+				got = buildReadPayload(as, tc.Fixed)
+			case "write fixed=True", "write fixed=False":
+				var items []WriteItem
+				for _, w := range tc.Writes {
+					data := mustHex(t, w[2].(string))
+					items = append(items, WriteItem{
+						Address: DBAddress(uint16(w[0].(float64)), uint32(w[1].(float64)), uint32(len(data))),
+						Value:   BlobValue(data),
+					})
+				}
+				got = buildWritePayload(items, tc.Fixed)
+			case "area read fixed=True", "area read fixed=False":
+				got = buildReadPayload([]Address{AreaAddress(tc.Area[0], tc.Area[1], tc.Area[2])}, tc.Fixed)
+			case "symbolic read fixed=True", "symbolic read fixed=False":
+				var as []Address
+				for _, s := range tc.Symbolic {
+					a := Address{Area: uint32(s[0].(float64)), SymbolCRC: uint32(s[2].(float64))}
+					for _, l := range s[1].([]any) {
+						a.LIDs = append(a.LIDs, uint32(l.(float64)))
+					}
+					as = append(as, a)
+				}
+				got = buildReadPayload(as, tc.Fixed)
+			case "get var substreamed fixed=True", "get var substreamed fixed=False":
+				got = buildGetVarSubstreamedPayload(tc.Object, tc.Address, tc.Fixed)
+			case "explore", "explore no attributes":
+				got = buildExplorePayload(tc.Object, tc.Attributes)
+			case "create object":
+				var s session
+				got = s.encodeCreateObject().frame
+			case "session setup":
+				s := session{id: tc.Session, sequence: tc.Sequence, version: VersionV1, serverSessionVersion: mustHex(t, tc.SSV)}
+				got = s.encodeSessionSetup(nil).frame
+			case "delete session":
+				s := session{id: tc.Session, sequence: tc.Sequence, version: VersionV1}
+				got = s.encodeDeleteSession()
+			default:
+				t.Fatalf("no Go builder for case %q", tc.Name)
+			}
+			seen++
+			if want := mustHex(t, tc.Hex); !bytes.Equal(got, want) {
+				t.Errorf("Go builds\n%x\nPython builds\n%x", got, want)
+			}
+		})
+	}
+	if seen < 15 {
+		t.Errorf("only %d request cases ran", seen)
+	}
+}
