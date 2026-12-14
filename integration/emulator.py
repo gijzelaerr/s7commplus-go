@@ -24,7 +24,10 @@ def main() -> None:
     max_response_pdu = int(numbers[0]) if numbers else None
     server = make_server(max_response_pdu, fingerprint) if sessionkey else S7CommPlusServer(max_response_pdu=max_response_pdu)
     server.register_raw_db(1, bytearray(range(16)))
-    server.register_raw_db(7, bytearray(4))
+    db7 = server.register_raw_db(7, bytearray(4))
+    db7.titles = {1033: "Recipe data", 1031: "Rezeptdaten"}
+    db7.comments = {1033: "Set by the HMI"}
+    db7.ident_es = None
     server.start(port=0)  # the OS picks a free port
     print(server.port, flush=True)
     try:

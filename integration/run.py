@@ -140,6 +140,23 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
         expect(browse.returncode == 0 and browse.stdout.split("\n")[:2] == ["1 DB1", "7 DB7"], f"browse: {browse.stdout!r} {browse.stderr!r}")
         state = cli(port, "cpu-state")
         expect(state.returncode == 0 and state.stdout.strip() == "RUN", f"cpu-state: {state.stdout!r} {state.stderr!r}")
+        # block-properties: DB1 with the emulator's IdentES document, DB7 with texts and without one.
+        db1 = cli(port, "block-properties", "0x8A0E0001")
+        expect(
+            db1.returncode == 0 and db1.stdout.splitlines()[:6] == [
+                "type DB", "name DB1", "number 1", "language 5", "load-memory 4112", "work-memory 16"]
+            and "type-info 0x92000001" in db1.stdout and "db-kind" not in db1.stdout,
+            f"block-properties DB1: {db1.stdout!r} {db1.stderr!r}",
+        )
+        db7 = cli(port, "block-properties", "0x8A0E0007")
+        lines = db7.stdout.splitlines()
+        expect(
+            db7.returncode == 0 and "title 1033 Recipe data" in lines and "title 1031 Rezeptdaten" in lines
+            and "comment 1033 Set by the HMI" in lines and lines[-1] == "db-kind global",
+            f"block-properties DB7: {db7.stdout!r} {db7.stderr!r}",
+        )
+        missing = cli(port, "block-properties", "0x8A0E0009")
+        expect(missing.returncode != 0 and "returned" in missing.stderr, f"block-properties of a missing DB fails: {missing.stderr.strip()!r}")
 
         if sessionkey:
             # Without key2 the Go client derives a session key the emulator does not

@@ -10,6 +10,7 @@
 //	write DB START HEX
 //	browse                             "number name" per data block
 //	cpu-state                          RUN, STOP or UNKNOWN
+//	block-properties RID               one "field value" line per property sent
 //	read-lids AREA LID...              the datatype and the value's bytes
 //	type-of AREA                       the type-info id of an access area
 //	type-info                          every type object and its members
@@ -54,13 +55,14 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	s7 "github.com/gijzelaerr/s7commplus-go"
 )
 
 const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] [--sessionkey] [--test-key2 HEX] " +
 	"[--pin SHA256HEX | --insecure | --tls-ca PEM] [--tls-cert PEM --tls-key PEM] [--password PW [--user NAME]] HOST PORT " +
-	"(read DB START SIZE | write DB START HEX | browse | cpu-state | read-lids AREA LID... | " +
+	"(read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
 	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
 	"write-lids-multi AREA:LID:LID=HEX...)"
@@ -251,6 +253,54 @@ func legitimate(client *s7.Client, password, user string) error {
 	return nil
 }
 
+// textOf is UTF-8 text, or its bytes as hex when they are not UTF-8.
+func textOf(b []byte) string {
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	return hex.EncodeToString(b)
+}
+
+// blockPropertiesLines are one "field value" line per property the block sent, then its
+// type info and, for a data block without an IdentES document, its kind
+// (lean-s7commplus blockPropertiesLines).
+func blockPropertiesLines(p s7.BlockProperties) []string {
+	kind := p.BlockType()
+	if kind == "" {
+		kind = fmt.Sprintf("class %d", p.ClassID)
+	}
+	lines := []string{"type " + kind}
+	if p.Name != nil {
+		lines = append(lines, "name "+textOf(p.Name))
+	}
+	for _, f := range []struct {
+		field string
+		value *uint64
+	}{
+		{"number", p.Number}, {"language", p.Language}, {"load-memory", p.LoadMemory},
+		{"work-memory", p.WorkMemory}, {"code-modified", p.CodeModified},
+		{"interface-modified", p.InterfaceModified}, {"data-modified", p.DataModified},
+		{"last-loaded", p.LastLoaded},
+	} {
+		if f.value != nil {
+			lines = append(lines, fmt.Sprintf("%s %d", f.field, *f.value))
+		}
+	}
+	for _, t := range p.Title {
+		lines = append(lines, fmt.Sprintf("title %d %s", t.LCID, textOf(t.Text)))
+	}
+	for _, t := range p.Comment {
+		lines = append(lines, fmt.Sprintf("comment %d %s", t.LCID, textOf(t.Text)))
+	}
+	if p.TypeInfoRID != nil {
+		lines = append(lines, "type-info "+s7.ShowCode(uint64(*p.TypeInfoRID)))
+	}
+	if kind := p.DataBlockKind(); kind != "" {
+		lines = append(lines, "db-kind "+kind)
+	}
+	return lines
+}
+
 type command func(*s7.Client) error
 
 func parseNumber(text string, bits int) (uint64, error) {
@@ -400,6 +450,21 @@ func parseCommand(args []string) (command, error) {
 				return err
 			}
 			fmt.Println(valueLine(v))
+			return nil
+		}, nil
+	case name == "block-properties" && len(args) == 1:
+		rid, err := parseNumber(args[0], 32)
+		if err != nil {
+			return nil, errUsage
+		}
+		return func(c *s7.Client) error {
+			p, err := c.BlockProperties(uint32(rid))
+			if err != nil {
+				return err
+			}
+			for _, line := range blockPropertiesLines(p) {
+				fmt.Println(line)
+			}
 			return nil
 		}, nil
 	case name == "type-of" && len(args) == 1:
