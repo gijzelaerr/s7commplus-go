@@ -16,7 +16,9 @@ CPU state. Block properties work too, and SessionKey sessions renew their key ev
 (`Options.SessionKeyRenewal`), data subscriptions deliver change notifications with
 credit replenishment, and alarms can be read (`ReadAlarms`) or subscribed to
 (`SubscribeAlarms`, `ReceiveAlarms`), with their texts and associated values decoded as
-s7commplus does. Nothing has been run against a real controller, and the emulator does not
+s7commplus does. `ReadIdentification` reads the CPU's I&M records and module name,
+`PLCTime` and `SetPLCTime` its clock, and `SetOperatingState` switches it between RUN and
+STOP. Nothing has been run against a real controller, and the emulator does not
 serve alarms: alarm decoding is checked against the Python client's on built messages. Do not connect this to production equipment: test
 only against an isolated, non-safety-critical controller.
 

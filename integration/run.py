@@ -13,6 +13,7 @@ known-answer tests check instead.
 usage: run.py
 """
 
+import json
 import os
 import re
 import subprocess
@@ -229,6 +230,7 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
         expect(mine.stdout.strip() == "01020304", f"Go client reads the Python client's write: {mine.stdout!r}")
         expect(python_multi == go_multi, f"Python db_read_multi agrees with read-multi: {python_multi!r}")
         subscription_checks(port, sessionkey)
+        device_checks(port, sessionkey)
         alarms = cli(port, "alarms")
         expect(alarms.returncode == 0 and alarms.stdout == "", f"alarms: the emulator has no active alarms: {alarms.stderr!r}")
         refused = cli(port, "subscribe-alarms", "1")
@@ -240,6 +242,40 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
         if emulator.stdin is not None:
             emulator.stdin.close()
         emulator.wait(timeout=30)
+
+
+def device_checks(port: int, sessionkey: bool) -> None:
+    """Identification, the PLC clock and RUN/STOP, compared with the Python client."""
+    ident = cli(port, "identification")
+    fields = dict(line.split(" ", 1) for line in ident.stdout.splitlines())
+    client = Client()
+    client.connect("127.0.0.1", port=port, password=PASSWORD if sessionkey else None)
+    try:
+        python = client.read_identification()
+        expect(
+            ident.returncode == 0
+            and fields["order-number"] == json.dumps(python.order_number)
+            and fields["firmware"] == json.dumps(python.firmware)
+            and fields["hardware-revision"] == str(python.hardware_revision)
+            and fields["installation-date"] == json.dumps(python.installation_date)
+            and fields["module-name"] == json.dumps(python.module_name),
+            f"identification agrees with the Python client: {fields!r}",
+        )
+        written = cli(port, "set-plc-time", "1800000000123456789")
+        expect(written.returncode == 0, f"set-plc-time: {written.stderr.strip()!r}")
+        python_time = client.get_plc_time()
+        expect(
+            python_time.isoformat() == "2027-01-15T08:00:00.123456+00:00",
+            f"the Python client reads the clock the Go client set: {python_time.isoformat()}",
+        )
+        read = cli(port, "plc-time")
+        expect(read.stdout.split()[0] == "1800000000123456789", f"plc-time reads it back: {read.stdout.strip()!r}")
+        stopped = cli(port, "operating-state", "stop")
+        expect(stopped.stdout.strip() == "STOP" and client.get_cpu_state() == "STOP", "operating-state stop stops the CPU")
+        started = cli(port, "operating-state", "run")
+        expect(started.stdout.strip() == "RUN" and client.get_cpu_state() == "RUN", "operating-state run starts it again")
+    finally:
+        client.disconnect()
 
 
 NOTIFICATIONS = 15

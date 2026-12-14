@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gijzelaerr/s7commplus-go/sessionkey"
 )
@@ -41,6 +42,8 @@ type requestCase struct {
 	CreditLimit   int16    `json:"credit_limit"`
 	ChangeCounter byte     `json:"change_counter"`
 	Items         [][5]any `json:"items"`
+	UnixNS        int64    `json:"unix_ns"`
+	State         int32    `json:"state"`
 }
 
 func mustHex(t *testing.T, s string) []byte {
@@ -144,6 +147,15 @@ func TestRequestsMatchPython(t *testing.T) {
 				got = payload
 			case "subscription delete fixed=True", "subscription delete fixed=False":
 				got = buildDeleteSubscriptionPayload(tc.Object, tc.Fixed)
+			case "clock read":
+				got = buildGetVarSubstreamedPayload(IDNativeTheCPUCommon, IDCPUCommonTime, false)
+			case "clock write":
+				var err error
+				if got, err = buildClockWritePayload(time.Unix(0, tc.UnixNS)); err != nil {
+					t.Fatal(err)
+				}
+			case "operating state 1", "operating state 3":
+				got = buildOperatingStatePayload(OperatingStateRequest(tc.State))
 			case "subscription credit":
 				s := session{id: tc.Session, sequence: tc.Sequence, version: VersionV1}
 				got = s.encodeRequestFlags(FunctionSetVariable, buildSetVariablePayload(tc.Object, idSubscriptionCreditLimit, []byte{0x00, TypeInt, 0, 15}), 4, 0x74).frame
@@ -168,6 +180,12 @@ func TestRequestsMatchPython(t *testing.T) {
 					}
 					s := session{id: tc.Session, sequence: tc.Sequence, version: VersionV1, serverSessionVersion: mustHex(t, tc.SSV)}
 					got = s.encodeSessionSetup(encodeSecurityKey(pk, family, mustHex(t, tc.Blob), mustHex(t, tc.SessionKey))).frame
+				case strings.HasPrefix(tc.Name, "identification read "):
+					object := uint32(IDNativeTheIMData)
+					if tc.Address == IDObjectVariableTypeName {
+						object = IDNativeTheCPUCommon
+					}
+					got = buildGetVarSubstreamedPayload(object, tc.Address, false)
 				case strings.HasPrefix(tc.Name, "challenge read "):
 					_, family, err := sessionkey.PublicKey(tc.Print)
 					if err != nil {
@@ -184,7 +202,7 @@ func TestRequestsMatchPython(t *testing.T) {
 			}
 		})
 	}
-	if seen < 32 {
+	if seen < 41 {
 		t.Errorf("only %d request cases ran", seen)
 	}
 }

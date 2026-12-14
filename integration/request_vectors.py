@@ -6,6 +6,7 @@ Regenerate with the s7commplus version CI pins:
     python integration/request_vectors.py > testdata/requests.json
 """
 
+import datetime
 import json
 import sys
 
@@ -19,6 +20,7 @@ from s7commplus._handshake import (
     _encode_security_key_struct,
 )
 from s7commplus.connection import S7CommPlusConnection, _build_subscription_credit_frame
+from s7commplus.identification import clock_read_payload, clock_write_payload, identification_reads
 from s7commplus.legitimation import build_legacy_response, build_new_response
 from s7commplus.protocol import DataType, ProtocolVersion
 from s7commplus.subscription import SubscriptionItem, build_delete_subscription_request, build_subscription_request
@@ -156,6 +158,13 @@ def cases() -> list[dict[str, object]]:
         session=0x70000123,
         sequence=9,
     )
+    for address, payload in identification_reads():
+        add(f"identification read {address}", payload, address=address)
+    add("clock read", clock_read_payload())
+    moment = datetime.datetime(2027, 1, 15, 8, 0, 0, 123456, tzinfo=datetime.UTC)
+    add("clock write", clock_write_payload(moment), unix_ns=1800000000123456000)
+    for state in (1, 3):
+        add(f"operating state {state}", c._build_set_operating_state_payload(52, state), state=state)
     return out
 
 

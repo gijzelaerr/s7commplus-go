@@ -68,7 +68,7 @@ const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request
 	"(read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
 	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
-	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT)"
+	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run)"
 
 var errUsage = errors.New("usage")
 
@@ -513,6 +513,67 @@ func parseCommand(args []string) (command, error) {
 				fmt.Println(strings.Join(parts, " "))
 			}
 			return c.Unsubscribe(id)
+		}, nil
+	case name == "identification" && len(args) == 0:
+		return func(c *s7.Client) error {
+			id, err := c.ReadIdentification()
+			if err != nil {
+				return err
+			}
+			field := func(label string, value *string) {
+				if value == nil {
+					fmt.Printf("%s -\n", label)
+				} else {
+					fmt.Printf("%s %q\n", label, *value)
+				}
+			}
+			field("order-number", id.OrderNumber)
+			field("serial-number", id.SerialNumber)
+			if id.HardwareRevision == nil {
+				fmt.Println("hardware-revision -")
+			} else {
+				fmt.Printf("hardware-revision %d\n", *id.HardwareRevision)
+			}
+			field("firmware", id.Firmware)
+			field("plant-designation", id.PlantDesignation)
+			field("location", id.Location)
+			field("installation-date", id.InstallationDate)
+			field("additional-information", id.AdditionalInformation)
+			field("module-name", id.ModuleName)
+			return nil
+		}, nil
+	case name == "plc-time" && len(args) == 0:
+		return func(c *s7.Client) error {
+			t, err := c.PLCTime()
+			if err != nil {
+				return err
+			}
+			fmt.Println(t.UnixNano(), t.Format(time.RFC3339Nano))
+			return nil
+		}, nil
+	case name == "set-plc-time" && len(args) == 1:
+		ns, err := parseDecimal(args[0], 63)
+		if err != nil {
+			return nil, errUsage
+		}
+		return func(c *s7.Client) error {
+			return c.SetPLCTime(time.Unix(0, int64(ns)).UTC())
+		}, nil
+	case name == "operating-state" && len(args) == 1:
+		state := map[string]s7.OperatingStateRequest{"stop": s7.RequestStop, "run": s7.RequestRun}[args[0]]
+		if state == 0 {
+			return nil, errUsage
+		}
+		return func(c *s7.Client) error {
+			if err := c.SetOperatingState(state, 20*time.Second); err != nil {
+				return err
+			}
+			now, err := c.CPUState()
+			if err != nil {
+				return err
+			}
+			fmt.Println(now)
+			return nil
 		}, nil
 	case name == "alarms" && len(args) == 0:
 		return func(c *s7.Client) error {
