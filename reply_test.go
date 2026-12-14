@@ -143,6 +143,8 @@ func FuzzReplies(f *testing.F) {
 	f.Add(mustHexF("00010014000202aabb0000"))
 	f.Add(mustHexF("0000000001a10000000300000000a2a3"))
 	f.Add(mustHexF("13028282040000"))
+	f.Add(mustHexF("33000000010000000000000181020500"))
+	f.Add(mustHexF("3311223344000000000000050c0100"))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if r, err := decodeReadReply(data); err == nil {
 			_, _ = r.results(3, "read")
@@ -157,6 +159,16 @@ func FuzzReplies(f *testing.F) {
 		_ = s.applyCreateObjectReply(VersionV1, data)
 		_, _ = DecodeProtectionLevel(data)
 		_ = checkSystemEvent(data)
+		if n, used, err := DecodeNotification(data); err == nil && used <= len(data) {
+			_ = NotificationText(n)
+		}
+		if a, _, err := DecodeAlarmNotification(data); err == nil {
+			_, _ = AlarmText(a)
+			if items, err := exploreItems(data, nil, false); err == nil {
+				_, _ = DecodeBlockProperties(1, items)
+				_ = collectTypeObjects(items)
+			}
+		}
 		src := chunks{data}
 		st := &pduStream{source: &src}
 		_, _, _ = st.next(time.Time{}, func(_ byte, d []byte) ([]byte, error) { return d, nil })
