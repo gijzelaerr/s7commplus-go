@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gijzelaerr/s7commplus-go/sessionkey"
 )
@@ -34,6 +35,15 @@ type requestCase struct {
 	Username   string      `json:"username"`
 	Challenge  string      `json:"challenge"`
 	OMS        string      `json:"oms"`
+
+	Tail          int      `json:"tail"`
+	Container     uint32   `json:"container"`
+	CycleMs       uint32   `json:"cycle_ms"`
+	CreditLimit   int16    `json:"credit_limit"`
+	ChangeCounter byte     `json:"change_counter"`
+	Items         [][5]any `json:"items"`
+	UnixNS        int64    `json:"unix_ns"`
+	State         int32    `json:"state"`
 }
 
 func mustHex(t *testing.T, s string) []byte {
@@ -115,6 +125,40 @@ func TestRequestsMatchPython(t *testing.T) {
 					t.Fatal(err)
 				}
 				got = buildLegacyLegitimationPayload(tc.Session, answer)
+			case "subscription create":
+				var items []SubscriptionItem
+				for _, it := range tc.Items {
+					var lids []uint32
+					for _, l := range it[1].([]any) {
+						lids = append(lids, uint32(l.(float64)))
+					}
+					items = append(items, SubscriptionItem{
+						Area: uint32(it[0].(float64)), LIDs: lids, SubArea: uint32(it[2].(float64)),
+						SymbolCRC: uint32(it[3].(float64)), ReferenceID: uint32(it[4].(float64)),
+					})
+				}
+				payload, tail, err := buildSubscriptionPayload(tc.Container, items, tc.CycleMs, tc.CreditLimit, tc.ChangeCounter, 0x7FFFC001)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tail != tc.Tail {
+					t.Errorf("subscription create: IntegrityId tail %d, want %d", tail, tc.Tail)
+				}
+				got = payload
+			case "subscription delete fixed=True", "subscription delete fixed=False":
+				got = buildDeleteSubscriptionPayload(tc.Object, tc.Fixed)
+			case "clock read":
+				got = buildGetVarSubstreamedPayload(IDNativeTheCPUCommon, IDCPUCommonTime, false)
+			case "clock write":
+				var err error
+				if got, err = buildClockWritePayload(time.Unix(0, tc.UnixNS)); err != nil {
+					t.Fatal(err)
+				}
+			case "operating state 1", "operating state 3":
+				got = buildOperatingStatePayload(OperatingStateRequest(tc.State))
+			case "subscription credit":
+				s := session{id: tc.Session, sequence: tc.Sequence, version: VersionV1}
+				got = s.encodeRequestFlags(FunctionSetVariable, buildSetVariablePayload(tc.Object, idSubscriptionCreditLimit, []byte{0x00, TypeInt, 0, 15}), 4, 0x74).frame
 			case "new legitimation user=", "new legitimation user=admin":
 				answer, err := NewLegitimationResponse(tc.Password, tc.Username, mustHex(t, tc.Challenge), mustHex(t, tc.OMS))
 				if err != nil {
@@ -136,6 +180,12 @@ func TestRequestsMatchPython(t *testing.T) {
 					}
 					s := session{id: tc.Session, sequence: tc.Sequence, version: VersionV1, serverSessionVersion: mustHex(t, tc.SSV)}
 					got = s.encodeSessionSetup(encodeSecurityKey(pk, family, mustHex(t, tc.Blob), mustHex(t, tc.SessionKey))).frame
+				case strings.HasPrefix(tc.Name, "identification read "):
+					object := uint32(IDNativeTheIMData)
+					if tc.Address == IDObjectVariableTypeName {
+						object = IDNativeTheCPUCommon
+					}
+					got = buildGetVarSubstreamedPayload(object, tc.Address, false)
 				case strings.HasPrefix(tc.Name, "challenge read "):
 					_, family, err := sessionkey.PublicKey(tc.Print)
 					if err != nil {
@@ -152,7 +202,7 @@ func TestRequestsMatchPython(t *testing.T) {
 			}
 		})
 	}
-	if seen < 28 {
+	if seen < 41 {
 		t.Errorf("only %d request cases ran", seen)
 	}
 }

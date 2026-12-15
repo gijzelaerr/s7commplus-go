@@ -33,7 +33,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -111,7 +111,7 @@ def self_signed(directory: Path) -> tuple[Path, Path, bytes]:
     """A P-256 key and certificate as PEM files, and the certificate's DER."""
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "s7commplus-go test PLC")])
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     certificate = (
         x509.CertificateBuilder()
         .subject_name(name)
@@ -181,8 +181,8 @@ class LegitimatingServer(S7CommPlusServer):  # type: ignore[misc]
         self.password = password
         self.user = user
         self.level = level
-        self.keylog: Optional[Path] = None
-        self.challenge: Optional[bytes] = None
+        self.keylog: Path | None = None
+        self.challenge: bytes | None = None
         self.responses: list[tuple[int, bool]] = []
 
     def _handle_create_object(self, seq_num: int, request_data: bytes) -> bytes:
@@ -389,9 +389,13 @@ def symbolic(check: list[str], port: int, server: S7CommPlusServer) -> None:
     )
     tag = cli(check, port, "read-tag", "DB41.aBool[0]", options=("--emulator",))
     expect(tag.returncode == 0 and tag.stdout.strip() == "0x01 01", "read-tag DB41.aBool[0]", tag)
-    tags = cli(check, port, "read-tags", "DB41.aBool[0]", "DB41.aBool[1]", "DB41.aAfter2d", options=("--emulator", "--max-items", "2"))
+    tags = cli(
+        check, port, "read-tags", "DB41.aBool[0]", "DB41.aBool[1]", "DB41.aAfter2d", options=("--emulator", "--max-items", "2")
+    )
     expect(
-        tags.returncode == 0 and tags.stdout.splitlines()[:2] == ["0x01 01", "0x01 00"] and tags.stdout.splitlines()[2].endswith(" 7777"),
+        tags.returncode == 0
+        and tags.stdout.splitlines()[:2] == ["0x01 01", "0x01 00"]
+        and tags.stdout.splitlines()[2].endswith(" 7777"),
         "read-tags over two requests",
         tags,
     )
@@ -399,10 +403,21 @@ def symbolic(check: list[str], port: int, server: S7CommPlusServer) -> None:
     expect(lids.returncode == 0 and lids.stdout.strip() == "0x01 01", "read-lids DB41 [0x28, 8]", lids)
     missing = cli(check, port, "read-lids", area, "0x99", options=("--emulator",))
     expect(missing.returncode == 1 and "PLC returned 0x" in missing.stderr, "read-lids of a missing symbol fails in hex", missing)
-    multi = cli(check, port, "read-lids-multi", f"{area}:0x28:9", f"{area}:0x99", f"{area}:0x2D", options=("--emulator", "--max-items", "1"))
+    multi = cli(
+        check,
+        port,
+        "read-lids-multi",
+        f"{area}:0x28:9",
+        f"{area}:0x99",
+        f"{area}:0x2D",
+        options=("--emulator", "--max-items", "1"),
+    )
     lines = multi.stdout.splitlines()
     expect(
-        multi.returncode == 0 and len(lines) == 3 and lines[0] == "0x01 01" and lines[2].endswith(" 7777")
+        multi.returncode == 0
+        and len(lines) == 3
+        and lines[0] == "0x01 01"
+        and lines[2].endswith(" 7777")
         and re.fullmatch(r"error 0x[0-9A-F]+", lines[1]) is not None,
         "read-lids-multi over three requests",
         multi,
@@ -410,7 +425,10 @@ def symbolic(check: list[str], port: int, server: S7CommPlusServer) -> None:
     written = cli(check, port, "write-lids-multi", f"{area}:0x28:1=01", f"{area}:0x99=00", options=("--emulator",))
     lines = written.stdout.splitlines()
     expect(
-        written.returncode == 0 and len(lines) == 2 and lines[0] == "ok" and re.fullmatch(r"error 0x[0-9A-F]+", lines[1]) is not None,
+        written.returncode == 0
+        and len(lines) == 2
+        and lines[0] == "ok"
+        and re.fullmatch(r"error 0x[0-9A-F]+", lines[1]) is not None,
         "write-lids-multi",
         written,
     )
@@ -421,9 +439,44 @@ def symbolic(check: list[str], port: int, server: S7CommPlusServer) -> None:
     assert db is not None
     db.data[926] = RAW[0]
     too_large = cli(check, port, "read-multi", "1:0:4", options=("--emulator", "--max-request-bytes", "50"))
-    expect(too_large.returncode == 1 and "alone needs" in too_large.stderr, "an item too large for --max-request-bytes is refused", too_large)
+    expect(
+        too_large.returncode == 1 and "alone needs" in too_large.stderr,
+        "an item too large for --max-request-bytes is refused",
+        too_large,
+    )
     unknown = cli(check, port, "read-tag", "DB41.nothing", options=("--emulator",))
     expect(unknown.returncode == 1, "read-tag of an unknown name fails", unknown)
+
+
+def subscription(check: list[str], port: int, server: S7CommPlusServer) -> None:
+    """A data subscription over TLS: every item first, then only the one the emulator changed."""
+    label = check[0]
+    process = subprocess.Popen(
+        [str(CLI), *check, "--emulator", "127.0.0.1", str(port), "subscribe", "2", "0x8A0E0001:3:0:2", "0x8A0E0001:3:2:2"],
+        encoding="utf-8",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert process.stdout is not None
+        db = server.get_db(1)
+        assert db is not None
+        before = bytes(db.data[:4])
+        first = process.stdout.readline().strip()
+        expect(first == f"1={before[:2].hex()} 2={before[2:].hex()}", f"{label}: first notification over TLS: {first!r}")
+        db.data[2:4] = bytes(b ^ 0xFF for b in before[2:])
+        second = process.stdout.readline().strip()
+        expect(
+            second == f"2={(bytes(b ^ 0xFF for b in before[2:])).hex()}", f"{label}: notification of the changed item: {second!r}"
+        )
+        _, stderr = process.communicate(timeout=30)
+        expect(process.returncode == 0, f"{label}: subscribe over TLS exits cleanly: {stderr.strip()!r}")
+        db.data[2:4] = before[2:]
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
 
 
 def main() -> None:
@@ -434,9 +487,7 @@ def main() -> None:
         server = S7CommPlusServer(protocol_version=ProtocolVersion.V2)
         server.register_raw_db(1, bytearray(range(16)))
         server.register_raw_db(7, bytearray(4))
-        server.register_symbolic_db(
-            SYMBOLIC_DB, bytearray(RAW_OFFSET) + bytearray(RAW), TYPE_INFO_RID, TYPE_INFO_REPLY, SYMBOLS
-        )
+        server.register_symbolic_db(SYMBOLIC_DB, bytearray(RAW_OFFSET) + bytearray(RAW), TYPE_INFO_RID, TYPE_INFO_REPLY, SYMBOLS)
         server.start(port=0, use_tls=True, tls_cert=str(cert_path), tls_key=str(key_path))
         port = server.port
         try:
@@ -468,13 +519,16 @@ def main() -> None:
                 # Two items and a missing data block in one GetMultiVariables request.
                 many = cli(check, port, "read-multi", "7:0:2", "1:14:2", "99:0:1")
                 lines = many.stdout.splitlines()
-                expect(many.returncode == 0 and lines[:2] == [value[4:], value[:4]], f"{label}: read-multi reads both items", many)
+                expect(
+                    many.returncode == 0 and lines[:2] == [value[4:], value[:4]], f"{label}: read-multi reads both items", many
+                )
                 expect(
                     len(lines) == 3 and re.fullmatch(r"error 0x[0-9A-F]+", lines[2]) is not None,
                     f"{label}: read-multi reports the missing DB in hex",
                     many,
                 )
                 symbolic(check, port, server)
+                subscription(check, port, server)
             missing = cli(["--insecure"], port, "read", "99", "0", "1")
             expect(missing.returncode == 1 and "PLC returned 0x" in missing.stderr, "a read of a missing DB is refused", missing)
             wrong = cli(["--pin", "00" * 32], port, "browse")

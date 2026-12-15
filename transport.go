@@ -18,6 +18,8 @@ type isoConn struct {
 	remoteRef uint16
 	pduSize   int
 	timeout   time.Duration
+	// peeked is a first byte waitIdle read ahead of readTPKT.
+	peeked []byte
 }
 
 const tpduSizeExponent = 0x0a // 1024 bytes, as s7commplus requests
@@ -107,7 +109,9 @@ func timeoutError(format string, args ...any) error {
 func (c *isoConn) readTPKT(deadline time.Time) ([]byte, error) {
 	_ = c.conn.SetReadDeadline(deadline)
 	var header [4]byte
-	if _, err := io.ReadFull(c.conn, header[:]); err != nil {
+	n := copy(header[:], c.peeked)
+	c.peeked = nil
+	if _, err := io.ReadFull(c.conn, header[n:]); err != nil {
 		return nil, transportError("receive", err)
 	}
 	length := int(binary.BigEndian.Uint16(header[2:]))
@@ -119,6 +123,21 @@ func (c *isoConn) readTPKT(deadline time.Time) ([]byte, error) {
 		return nil, transportError("receive", err)
 	}
 	return payload, nil
+}
+
+// waitIdle waits until the peer starts sending, up to deadline. A timeout before the
+// first byte leaves the stream intact and returns ErrTimeout.
+func (c *isoConn) waitIdle(deadline time.Time) error {
+	if len(c.peeked) > 0 {
+		return nil
+	}
+	_ = c.conn.SetReadDeadline(deadline)
+	var b [1]byte
+	if _, err := io.ReadFull(c.conn, b[:]); err != nil {
+		return transportError("receive", err)
+	}
+	c.peeked = b[:]
+	return nil
 }
 
 // send sends one S7CommPlus frame in one COTP data unit marked end of TSDU, as

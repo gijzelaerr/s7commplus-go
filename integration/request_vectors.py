@@ -6,6 +6,7 @@ Regenerate with the s7commplus version CI pins:
     python integration/request_vectors.py > testdata/requests.json
 """
 
+import datetime
 import json
 import sys
 
@@ -18,15 +19,17 @@ from s7commplus._handshake import (
     _build_v1_legitimation_payload,
     _encode_security_key_struct,
 )
+from s7commplus.connection import S7CommPlusConnection, _build_subscription_credit_frame
+from s7commplus.identification import clock_read_payload, clock_write_payload, identification_reads
 from s7commplus.legitimation import build_legacy_response, build_new_response
-from s7commplus.v1_session_key.keys import KeyFamily, get_public_key
-from s7commplus.connection import S7CommPlusConnection
 from s7commplus.protocol import DataType, ProtocolVersion
+from s7commplus.subscription import SubscriptionItem, build_delete_subscription_request, build_subscription_request
+from s7commplus.v1_session_key.keys import KeyFamily, get_public_key
 
 V1, V2 = ProtocolVersion.V1, ProtocolVersion.V2
 
 # A ServerSessionVersion struct with a PAOM device string (element 319) to strip.
-SSV = bytes.fromhex("00170000013a823b00048482410082" "3c00048140823d0004" "8480c040823e0004" "84820401" "823f00150a" "3120303030302d3030")
+SSV = bytes.fromhex("00170000013a823b000484824100823c00048140823d00048480c040823e000484820401823f00150a3120303030302d3030")
 SSV += bytes.fromhex("00")
 
 
@@ -79,12 +82,19 @@ def cases() -> list[dict[str, object]]:
         add(
             f"keyed session setup {fingerprint}",
             _build_session_setup_frame(0x70000123, 1, SSV, V1, security_key),
-            session=0x70000123, sequence=1, ssv=SSV.hex(), fingerprint=fingerprint, blob=blob.hex(), session_key=session_key.hex(),
+            session=0x70000123,
+            sequence=1,
+            ssv=SSV.hex(),
+            fingerprint=fingerprint,
+            blob=blob.hex(),
+            session_key=session_key.hex(),
         )
         add(
             f"challenge read {fingerprint}",
             _build_v1_get_var_substreamed_payload(family, 0x70000123, 303, 4),
-            session=0x70000123, sequence=4, fingerprint=fingerprint,
+            session=0x70000123,
+            sequence=4,
+            fingerprint=fingerprint,
         )
     add("activation", _build_session_activate_payload(0x70000123, 3), session=0x70000123, sequence=3)
     conn._sequence_number = 0
@@ -94,15 +104,67 @@ def cases() -> list[dict[str, object]]:
     challenge = bytes(range(100, 120))
     oms = bytes(range(32))
     legacy = build_legacy_response("sécret", challenge)
-    add("legacy legitimation", conn._legacy_legitimation_payload(legacy), session=0x70000123, password="sécret", challenge=challenge.hex())
+    add(
+        "legacy legitimation",
+        conn._legacy_legitimation_payload(legacy),
+        session=0x70000123,
+        password="sécret",
+        challenge=challenge.hex(),
+    )
     for user in ("", "admin"):
         answer = build_new_response("sécret", challenge, oms, user)
         add(
             f"new legitimation user={user}",
             conn._new_legitimation_payload(answer),
-            session=0x70000123, password="sécret", username=user, challenge=challenge.hex(), oms=oms.hex(),
+            session=0x70000123,
+            password="sécret",
+            username=user,
+            challenge=challenge.hex(),
+            oms=oms.hex(),
         )
-    add("legitimation", _build_v1_legitimation_payload(0x70000123, 5, bytes(range(248)), KeyFamily.S7_1500), session=0x70000123, blob=bytes(range(248)).hex())
+    add(
+        "legitimation",
+        _build_v1_legitimation_payload(0x70000123, 5, bytes(range(248)), KeyFamily.S7_1500),
+        session=0x70000123,
+        blob=bytes(range(248)).hex(),
+    )
+    subscription_items = [
+        SubscriptionItem(0x8A0E0001, (3, 0, 4)),
+        SubscriptionItem(82, (1, 7), symbol_crc=0x12345678, reference_id=9),
+        SubscriptionItem(0x8A0E0002, (5,), access_sub_area=0x99),
+    ]
+    payload, tail = build_subscription_request(0x70000123, subscription_items, cycle_ms=250, credit_limit=-1, change_counter=3)
+    add(
+        "subscription create",
+        payload,
+        tail=tail,
+        container=0x70000123,
+        cycle_ms=250,
+        credit_limit=-1,
+        change_counter=3,
+        items=[[i.access_area, list(i.lids), i.access_sub_area or 0, i.symbol_crc, i.reference_id] for i in subscription_items],
+    )
+    for version, fixed in ((V1, True), (V2, False)):
+        add(
+            f"subscription delete fixed={fixed}",
+            build_delete_subscription_request(0x70000456, version),
+            fixed=fixed,
+            object=0x70000456,
+        )
+    add(
+        "subscription credit",
+        _build_subscription_credit_frame(0x70000456, 15, 9, 0x70000123, None, V1, None),
+        object=0x70000456,
+        session=0x70000123,
+        sequence=9,
+    )
+    for address, payload in identification_reads():
+        add(f"identification read {address}", payload, address=address)
+    add("clock read", clock_read_payload())
+    moment = datetime.datetime(2027, 1, 15, 8, 0, 0, 123456, tzinfo=datetime.UTC)
+    add("clock write", clock_write_payload(moment), unix_ns=1800000000123456000)
+    for state in (1, 3):
+        add(f"operating state {state}", c._build_set_operating_state_payload(52, state), state=state)
     return out
 
 

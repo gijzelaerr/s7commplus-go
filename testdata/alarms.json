@@ -1,0 +1,661 @@
+{
+ "requests": [
+  {
+   "name": "defaults",
+   "hex": "7000012300040000000000a17fffc00187690000a38169001517537562736372697074696f6e5f32313437343637323635a3883a000202a3876a00030000a3876b000900a38810000202a38811000101a3881820040388808480000000a38819000400a3881a000400a3881b000200a3881c000200a3881d0007000aa3881e0003ffffa15101000194660000a381690015125337704472697665725f416c61726d696e67a3876d000203a3946310030a0000000000000000000000000000000000000000a3bc33200301ffffa3bf75200400a3bf6d000101a4946400000008a2a200000000",
+   "languages": null,
+   "domains": null,
+   "credit_limit": 10,
+   "full": true
+  },
+  {
+   "name": "filters",
+   "hex": "7000012300040000000000a17fffc00187690000a38169001517537562736372697074696f6e5f32313437343637323635a3883a000202a3876a00030000a3876b000900a38810000202a38811000101a3881820040388808480000000a38819000400a3881a000400a3881b000200a3881c000200a3881d0007ffffa3881e0003ffffa15101000194660000a381690015125337704472697665725f416c61726d696e67a3876d000203a3946310030a0000000000000000000000000000000000000000a3bc3320030200010100a3bf7520040288078809a3bf6d000101a4946400000008a2a200000000",
+   "languages": [
+    1031,
+    1033
+   ],
+   "domains": [
+    1,
+    256
+   ],
+   "credit_limit": -1,
+   "full": true
+  },
+  {
+   "name": "S7-1200",
+   "hex": "7000012300040000000000a17fffc00187690000a38169001517537562736372697074696f6e5f32313437343637323635a3883a000202a3876a00030000a3876b000900a38810000202a38811000101a3881820040388808480000000a38819000400a3881a000400a3881b000200a3881c000200a3881d000700ffa3881e0003ffffa15101000194660000a381690015125337704472697665725f416c61726d696e67a3876d000203a3946310030a0000000000000000000000000000000000000000a4946400000008a2a200000000",
+   "languages": null,
+   "domains": null,
+   "credit_limit": 255,
+   "full": false
+  },
+  {
+   "name": "explore",
+   "hex": "00000008946b010100000a946e946f9470947194759f6fbd058169bd6d951b0000000000"
+  }
+ ],
+ "decodes": [
+  {
+   "name": "explore full None",
+   "kind": "explore",
+   "hex": "000000000804a18a7e000194790000a3946e000d8a7e0001002a0000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a39471001700000a719b13001000000000075bcd159b1410140b0109747970652d696e666f9080800500000000000000000302fffc90808008000000000000000003043fc000009080800100000000000000000301019080803e0000000000000000030a000800030047006100df90a8817e0000000000000000030bfe093d46362b53322d47319080803600000000000000000304b2d05e0090808030000000000000000003084415af1d78b58c4090808003000000000000000003015a90808034000000000000000003014190808030000000000000000003083f202c9dedbc309d00a3951b4014a09c80010004496e666fa09c80020011416c61726d204031256440204035257340a0a48002004c416c65727420403225352e3266407c40322573407c40332573407c40332564407c40342573407c40312578407c40362558407c40372573407c40372567407c4031302572407c403130257340a0a48003004540382563402040392563402040392530346440204032256540204031252b64402040302573402040393925644020403425644020403625236f40204032252d362e31664021a0a4800400344033257840204032256940204035252e337340204031257540204032254740204036252c64402040352531307340204031252540a0b080010007636166c3a920ff00a2",
+   "languages": null,
+   "alarms": [
+    {
+     "cpu_alarm_id": 9979413828597317632,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "Motor1",
+     "state": "coming",
+     "timestamp": 123456789,
+     "acknowledge_timestamp": null,
+     "hmi_info": "686d69",
+     "associated_values": [
+      "747970652d696e666f",
+      "fffc",
+      "3fc00000",
+      "01",
+      "000800030047006100df",
+      "fe093d46362b53322d4731",
+      "b2d05e00",
+      "4415af1d78b58c40",
+      "5a",
+      "41",
+      "3f202c9dedbc309d"
+     ],
+     "texts": {
+      "1031": {
+       "info": "Info",
+       "alarm": "Alarm -4 =F6+S2-G1",
+       "additional": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+       ]
+      },
+      "1033": {
+       "info": "",
+       "alarm": "Alert  1.50|1.5|True|1|Ga\u00df|-4|B2D05E00|1e+20|1e+20|0.0001234|0.0001234",
+       "additional": [
+        "Z A 0065 1.500000e+00 -4 @0%s@ @99%d@ @4%d@ 0o26264057000 1.5   !",
+        "1 1 =F6 -4 1.5 @6%,d@  =F6+S2-G1 @1%%@",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+       ]
+      },
+      "1036": {
+       "info": "caf\u00e9 \ufffd",
+       "alarm": "",
+       "additional": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "explore full [1033]",
+   "kind": "explore",
+   "hex": "000000000804a18a7e000194790000a3946e000d8a7e0001002a0000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a39471001700000a719b13001000000000075bcd159b1410140b0109747970652d696e666f9080800500000000000000000302fffc90808008000000000000000003043fc000009080800100000000000000000301019080803e0000000000000000030a000800030047006100df90a8817e0000000000000000030bfe093d46362b53322d47319080803600000000000000000304b2d05e0090808030000000000000000003084415af1d78b58c4090808003000000000000000003015a90808034000000000000000003014190808030000000000000000003083f202c9dedbc309d00a3951b4014a09c80010004496e666fa09c80020011416c61726d204031256440204035257340a0a48002004c416c65727420403225352e3266407c40322573407c40332573407c40332564407c40342573407c40312578407c40362558407c40372573407c40372567407c4031302572407c403130257340a0a48003004540382563402040392563402040392530346440204032256540204031252b64402040302573402040393925644020403425644020403625236f40204032252d362e31664021a0a4800400344033257840204032256940204035252e337340204031257540204032254740204036252c64402040352531307340204031252540a0b080010007636166c3a920ff00a2",
+   "languages": [
+    1033
+   ],
+   "alarms": [
+    {
+     "cpu_alarm_id": 9979413828597317632,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "Motor1",
+     "state": "coming",
+     "timestamp": 123456789,
+     "acknowledge_timestamp": null,
+     "hmi_info": "686d69",
+     "associated_values": [
+      "747970652d696e666f",
+      "fffc",
+      "3fc00000",
+      "01",
+      "000800030047006100df",
+      "fe093d46362b53322d4731",
+      "b2d05e00",
+      "4415af1d78b58c40",
+      "5a",
+      "41",
+      "3f202c9dedbc309d"
+     ],
+     "texts": {
+      "1033": {
+       "info": "",
+       "alarm": "Alert  1.50|1.5|True|1|Ga\u00df|-4|B2D05E00|1e+20|1e+20|0.0001234|0.0001234",
+       "additional": [
+        "Z A 0065 1.500000e+00 -4 @0%s@ @99%d@ @4%d@ 0o26264057000 1.5   !",
+        "1 1 =F6 -4 1.5 @6%,d@  =F6+S2-G1 @1%%@",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "explore going with acknowledgement None",
+   "kind": "explore",
+   "hex": "000000000804a18a7e000194790000a3946e000d8a7e0001002a0000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a39475001700000a759b13001000000000000000059c3e001000000000000000069b141014020109747970652d696e666f9080800500000000000000000302fffc00a3951b4014a09c80010004496e666fa09c80020011416c61726d20403125644020403525734000a2",
+   "languages": null,
+   "alarms": [
+    {
+     "cpu_alarm_id": 9979413828597317632,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "Motor1",
+     "state": "going",
+     "timestamp": 5,
+     "acknowledge_timestamp": 6,
+     "hmi_info": "686d69",
+     "associated_values": [
+      "747970652d696e666f",
+      "fffc"
+     ],
+     "texts": {
+      "1031": {
+       "info": "Info",
+       "alarm": "Alarm -4 @5%s@",
+       "additional": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "explore going with acknowledgement [1033]",
+   "kind": "explore",
+   "hex": "000000000804a18a7e000194790000a3946e000d8a7e0001002a0000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a39475001700000a759b13001000000000000000059c3e001000000000000000069b141014020109747970652d696e666f9080800500000000000000000302fffc00a3951b4014a09c80010004496e666fa09c80020011416c61726d20403125644020403525734000a2",
+   "languages": [
+    1033
+   ],
+   "alarms": [
+    {
+     "cpu_alarm_id": 9979413828597317632,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "Motor1",
+     "state": "going",
+     "timestamp": 5,
+     "acknowledge_timestamp": 6,
+     "hmi_info": "686d69",
+     "associated_values": [
+      "747970652d696e666f",
+      "fffc"
+     ],
+     "texts": {}
+    }
+   ]
+  },
+  {
+   "name": "explore no state None",
+   "kind": "explore",
+   "hex": "000000000804a18a7e000194790000a3946e000d8a7e0001002a0000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a3951b401400a2",
+   "languages": null,
+   "alarms": [
+    {
+     "cpu_alarm_id": 9979413828597317632,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "Motor1",
+     "state": "unknown",
+     "timestamp": null,
+     "acknowledge_timestamp": null,
+     "hmi_info": "686d69",
+     "associated_values": [],
+     "texts": {}
+    }
+   ]
+  },
+  {
+   "name": "explore no state [1033]",
+   "kind": "explore",
+   "hex": "000000000804a18a7e000194790000a3946e000d8a7e0001002a0000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a3951b401400a2",
+   "languages": [
+    1033
+   ],
+   "alarms": [
+    {
+     "cpu_alarm_id": 9979413828597317632,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "Motor1",
+     "state": "unknown",
+     "timestamp": null,
+     "acknowledge_timestamp": null,
+     "hmi_info": "686d69",
+     "associated_values": [],
+     "texts": {}
+    }
+   ]
+  },
+  {
+   "name": "explore no texts None",
+   "kind": "explore",
+   "hex": "000000000804a18a7e000194790000a3946e000d8a7e0001002a0000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a39471001700000a719b13001000000000075bcd1500a2",
+   "languages": null,
+   "alarms": [
+    {
+     "cpu_alarm_id": 9979413828597317632,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "Motor1",
+     "state": "coming",
+     "timestamp": 123456789,
+     "acknowledge_timestamp": null,
+     "hmi_info": "686d69",
+     "associated_values": [],
+     "texts": {}
+    }
+   ]
+  },
+  {
+   "name": "explore no texts [1033]",
+   "kind": "explore",
+   "hex": "000000000804a18a7e000194790000a3946e000d8a7e0001002a0000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a39471001700000a719b13001000000000075bcd1500a2",
+   "languages": [
+    1033
+   ],
+   "alarms": [
+    {
+     "cpu_alarm_id": 9979413828597317632,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "Motor1",
+     "state": "coming",
+     "timestamp": 123456789,
+     "acknowledge_timestamp": null,
+     "hmi_info": "686d69",
+     "associated_values": [],
+     "texts": {}
+    }
+   ]
+  },
+  {
+   "name": "explore bad name None",
+   "kind": "explore",
+   "hex": "000000000804a18a7e000194790000a3946e000d8a7e0001002a0000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015034dff78a3bd0500140003686d69a39471001700000a719b13001000000000075bcd1500a2",
+   "languages": null,
+   "alarms": [
+    {
+     "cpu_alarm_id": 9979413828597317632,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "M\ufffdx",
+     "state": "coming",
+     "timestamp": 123456789,
+     "acknowledge_timestamp": null,
+     "hmi_info": "686d69",
+     "associated_values": [],
+     "texts": {}
+    }
+   ]
+  },
+  {
+   "name": "explore bad name [1033]",
+   "kind": "explore",
+   "hex": "000000000804a18a7e000194790000a3946e000d8a7e0001002a0000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015034dff78a3bd0500140003686d69a39471001700000a719b13001000000000075bcd1500a2",
+   "languages": [
+    1033
+   ],
+   "alarms": [
+    {
+     "cpu_alarm_id": 9979413828597317632,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "M\ufffdx",
+     "state": "coming",
+     "timestamp": 123456789,
+     "acknowledge_timestamp": null,
+     "hmi_info": "686d69",
+     "associated_values": [],
+     "texts": {}
+    }
+   ]
+  },
+  {
+   "name": "explore duplicate None",
+   "kind": "explore",
+   "hex": "000000000804a18a7e000194790000a3946e000d8a7e0001002a0000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a39471001700000a719b13001000000000075bcd1500a3bd6d000463a2",
+   "languages": null,
+   "alarms": [
+    {
+     "cpu_alarm_id": 9979413828597317632,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 99,
+     "name": "Motor1",
+     "state": "coming",
+     "timestamp": 123456789,
+     "acknowledge_timestamp": null,
+     "hmi_info": "686d69",
+     "associated_values": [],
+     "texts": {}
+    }
+   ]
+  },
+  {
+   "name": "explore duplicate [1033]",
+   "kind": "explore",
+   "hex": "000000000804a18a7e000194790000a3946e000d8a7e0001002a0000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a39471001700000a719b13001000000000075bcd1500a3bd6d000463a2",
+   "languages": [
+    1033
+   ],
+   "alarms": [
+    {
+     "cpu_alarm_id": 9979413828597317632,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 99,
+     "name": "Motor1",
+     "state": "coming",
+     "timestamp": 123456789,
+     "acknowledge_timestamp": null,
+     "hmi_info": "686d69",
+     "associated_values": [],
+     "texts": {}
+    }
+   ]
+  },
+  {
+   "name": "explore ulint id None",
+   "kind": "explore",
+   "hex": "000000000804a18a7e000194790000a3946e0005c08080808080808005a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a39471001700000a719b13001000000000075bcd1500a2",
+   "languages": null,
+   "alarms": [
+    {
+     "cpu_alarm_id": 9223372036854775813,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "Motor1",
+     "state": "coming",
+     "timestamp": 123456789,
+     "acknowledge_timestamp": null,
+     "hmi_info": "686d69",
+     "associated_values": [],
+     "texts": {}
+    }
+   ]
+  },
+  {
+   "name": "explore ulint id [1033]",
+   "kind": "explore",
+   "hex": "000000000804a18a7e000194790000a3946e0005c08080808080808005a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a39471001700000a719b13001000000000075bcd1500a2",
+   "languages": [
+    1033
+   ],
+   "alarms": [
+    {
+     "cpu_alarm_id": 9223372036854775813,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "Motor1",
+     "state": "coming",
+     "timestamp": 123456789,
+     "acknowledge_timestamp": null,
+     "hmi_info": "686d69",
+     "associated_values": [],
+     "texts": {}
+    }
+   ]
+  },
+  {
+   "name": "explore absent id None",
+   "kind": "explore",
+   "hex": "000000000804a18a7e000194790000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a39471001700000a719b13001000000000075bcd1500a2",
+   "languages": null,
+   "alarms": [
+    {
+     "cpu_alarm_id": 0,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "Motor1",
+     "state": "coming",
+     "timestamp": 123456789,
+     "acknowledge_timestamp": null,
+     "hmi_info": "686d69",
+     "associated_values": [],
+     "texts": {}
+    }
+   ]
+  },
+  {
+   "name": "explore absent id [1033]",
+   "kind": "explore",
+   "hex": "000000000804a18a7e000194790000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a39471001700000a719b13001000000000075bcd1500a2",
+   "languages": [
+    1033
+   ],
+   "alarms": [
+    {
+     "cpu_alarm_id": 0,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "Motor1",
+     "state": "coming",
+     "timestamp": 123456789,
+     "acknowledge_timestamp": null,
+     "hmi_info": "686d69",
+     "associated_values": [],
+     "texts": {}
+    }
+   ]
+  },
+  {
+   "name": "notification",
+   "kind": "notification",
+   "hex": "3311223344000000000000050c010011223344000081a18a7e000194790000a3946e000d8a7e0001002a0000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a39471001700000a719b13001000000000075bcd159b1410140b0109747970652d696e666f9080800500000000000000000302fffc90808008000000000000000003043fc000009080800100000000000000000301019080803e0000000000000000030a000800030047006100df90a8817e0000000000000000030bfe093d46362b53322d47319080803600000000000000000304b2d05e0090808030000000000000000003084415af1d78b58c4090808003000000000000000003015a90808034000000000000000003014190808030000000000000000003083f202c9dedbc309d00a3951b4014a09c80010004496e666fa09c80020011416c61726d204031256440204035257340a0a48002004c416c65727420403225352e3266407c40322573407c40332573407c40332564407c40342573407c40312578407c40362558407c40372573407c40372567407c4031302572407c403130257340a0a48003004540382563402040392563402040392530346440204032256540204031252b64402040302573402040393925644020403425644020403625236f40204032252d362e31664021a0a4800400344033257840204032256940204035252e337340204031257540204032254740204036252c64402040352531307340204031252540a0b080010007636166c3a920ff00a2a18a7e000189520000a3946e000d8a7e0001002a0000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a39471001700000a719b13001000000000075bcd1500a2a18a7e000194790000a3946e000d8a7e0001002a0000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a39471001700000a719b13001000000000075bcd1500a2",
+   "languages": null,
+   "subscription_id": 287454020,
+   "credit_tick": 5,
+   "sequence_number": 12,
+   "change_counter": 1,
+   "timestamp": null,
+   "alarms": [
+    {
+     "cpu_alarm_id": 9979413828597317632,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "Motor1",
+     "state": "coming",
+     "timestamp": 123456789,
+     "acknowledge_timestamp": null,
+     "hmi_info": "686d69",
+     "associated_values": [
+      "747970652d696e666f",
+      "fffc",
+      "3fc00000",
+      "01",
+      "000800030047006100df",
+      "fe093d46362b53322d4731",
+      "b2d05e00",
+      "4415af1d78b58c40",
+      "5a",
+      "41",
+      "3f202c9dedbc309d"
+     ],
+     "texts": {
+      "1031": {
+       "info": "Info",
+       "alarm": "Alarm -4 =F6+S2-G1",
+       "additional": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+       ]
+      },
+      "1033": {
+       "info": "",
+       "alarm": "Alert  1.50|1.5|True|1|Ga\u00df|-4|B2D05E00|1e+20|1e+20|0.0001234|0.0001234",
+       "additional": [
+        "Z A 0065 1.500000e+00 -4 @0%s@ @99%d@ @4%d@ 0o26264057000 1.5   !",
+        "1 1 =F6 -4 1.5 @6%,d@  =F6+S2-G1 @1%%@",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+       ]
+      },
+      "1036": {
+       "info": "caf\u00e9 \ufffd",
+       "alarm": "",
+       "additional": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+       ]
+      }
+     }
+    },
+    {
+     "cpu_alarm_id": 9979413828597317632,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "Motor1",
+     "state": "coming",
+     "timestamp": 123456789,
+     "acknowledge_timestamp": null,
+     "hmi_info": "686d69",
+     "associated_values": [],
+     "texts": {}
+    }
+   ]
+  },
+  {
+   "name": "notification with timestamp",
+   "kind": "notification",
+   "hex": "3311223344000000000000050c0000000000000102070011223344000081a18a7e000194790000a3946e000d8a7e0001002a0000a3946f000203a3947000030100a39f6f00087fa3bd6d000411a381690015064d6f746f7231a3bd0500140003686d69a39475001700000a759b13001000000000000000059c3e001000000000000000069b141014020109747970652d696e666f9080800500000000000000000302fffc00a3951b4014a09c80010004496e666fa09c80020011416c61726d20403125644020403525734000a2",
+   "languages": null,
+   "subscription_id": 287454020,
+   "credit_tick": 5,
+   "sequence_number": 12,
+   "change_counter": 7,
+   "timestamp": 258,
+   "alarms": [
+    {
+     "cpu_alarm_id": 9979413828597317632,
+     "all_states_info": 3,
+     "domain": 256,
+     "message_type": -1,
+     "sequence_counter": 17,
+     "name": "Motor1",
+     "state": "going",
+     "timestamp": 5,
+     "acknowledge_timestamp": 6,
+     "hmi_info": "686d69",
+     "associated_values": [
+      "747970652d696e666f",
+      "fffc"
+     ],
+     "texts": {
+      "1031": {
+       "info": "Info",
+       "alarm": "Alarm -4 @5%s@",
+       "additional": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

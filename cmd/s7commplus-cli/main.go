@@ -21,6 +21,7 @@
 //	read-lids-multi AREA:LID:LID...    one line per variable
 //	write-lids-multi AREA:LID:LID=HEX...  one line per variable
 //	read-tags BLOCK.TAG...             one line per tag
+//	subscribe COUNT AREA:LID:LID...    COUNT notifications, "REF=HEX" per item, then unsubscribe
 //
 // The multi-item commands print, per item in order, the bytes as hex (read-multi), the
 // datatype and bytes (read-lids-multi), ok (write-multi, write-lids-multi, which writes
@@ -53,8 +54,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	s7 "github.com/gijzelaerr/s7commplus-go"
@@ -65,7 +68,7 @@ const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request
 	"(read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
 	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
-	"write-lids-multi AREA:LID:LID=HEX...)"
+	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run)"
 
 var errUsage = errors.New("usage")
 
@@ -476,6 +479,134 @@ func parseCommand(args []string) (command, error) {
 			}
 			return nil
 		}, nil
+	case name == "subscribe" && len(args) >= 2:
+		count, err := parseDecimal(args[0], 16)
+		if err != nil || count == 0 {
+			return nil, errUsage
+		}
+		var items []s7.SubscriptionItem
+		for _, a := range args[1:] {
+			address, err := parsePath(a)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, s7.SubscriptionItemOf(address))
+		}
+		return func(c *s7.Client) error {
+			id, err := c.Subscribe(items, &s7.SubscribeOptions{Cycle: 20 * time.Millisecond})
+			if err != nil {
+				return err
+			}
+			for i := uint64(0); i < count; i++ {
+				n, err := c.ReceiveNotification(5 * time.Second)
+				if err != nil {
+					return err
+				}
+				var parts []string
+				for _, it := range n.Items {
+					if it.Failed() {
+						parts = append(parts, fmt.Sprintf("%d=error %d", it.Reference, it.Status))
+					} else {
+						parts = append(parts, fmt.Sprintf("%d=%s", it.Reference, hex.EncodeToString(it.Value.Bytes())))
+					}
+				}
+				fmt.Println(strings.Join(parts, " "))
+			}
+			return c.Unsubscribe(id)
+		}, nil
+	case name == "identification" && len(args) == 0:
+		return func(c *s7.Client) error {
+			id, err := c.ReadIdentification()
+			if err != nil {
+				return err
+			}
+			field := func(label string, value *string) {
+				if value == nil {
+					fmt.Printf("%s -\n", label)
+				} else {
+					fmt.Printf("%s %q\n", label, *value)
+				}
+			}
+			field("order-number", id.OrderNumber)
+			field("serial-number", id.SerialNumber)
+			if id.HardwareRevision == nil {
+				fmt.Println("hardware-revision -")
+			} else {
+				fmt.Printf("hardware-revision %d\n", *id.HardwareRevision)
+			}
+			field("firmware", id.Firmware)
+			field("plant-designation", id.PlantDesignation)
+			field("location", id.Location)
+			field("installation-date", id.InstallationDate)
+			field("additional-information", id.AdditionalInformation)
+			field("module-name", id.ModuleName)
+			return nil
+		}, nil
+	case name == "plc-time" && len(args) == 0:
+		return func(c *s7.Client) error {
+			t, err := c.PLCTime()
+			if err != nil {
+				return err
+			}
+			fmt.Println(t.UnixNano(), t.Format(time.RFC3339Nano))
+			return nil
+		}, nil
+	case name == "set-plc-time" && len(args) == 1:
+		ns, err := parseDecimal(args[0], 63)
+		if err != nil {
+			return nil, errUsage
+		}
+		return func(c *s7.Client) error {
+			return c.SetPLCTime(time.Unix(0, int64(ns)).UTC())
+		}, nil
+	case name == "operating-state" && len(args) == 1:
+		state := map[string]s7.OperatingStateRequest{"stop": s7.RequestStop, "run": s7.RequestRun}[args[0]]
+		if state == 0 {
+			return nil, errUsage
+		}
+		return func(c *s7.Client) error {
+			if err := c.SetOperatingState(state, 20*time.Second); err != nil {
+				return err
+			}
+			now, err := c.CPUState()
+			if err != nil {
+				return err
+			}
+			fmt.Println(now)
+			return nil
+		}, nil
+	case name == "alarms" && len(args) == 0:
+		return func(c *s7.Client) error {
+			alarms, err := c.ReadAlarms(nil)
+			if err != nil {
+				return err
+			}
+			for _, a := range alarms {
+				fmt.Println(alarmLine(a))
+			}
+			return nil
+		}, nil
+	case name == "subscribe-alarms" && len(args) == 1:
+		count, err := parseDecimal(args[0], 16)
+		if err != nil {
+			return nil, errUsage
+		}
+		return func(c *s7.Client) error {
+			id, err := c.SubscribeAlarms(nil)
+			if err != nil {
+				return err
+			}
+			for i := uint64(0); i < count; i++ {
+				e, err := c.ReceiveAlarms(5*time.Second, nil)
+				if err != nil {
+					return err
+				}
+				for _, a := range e.Alarms {
+					fmt.Println(alarmLine(a))
+				}
+			}
+			return c.UnsubscribeAlarms(id)
+		}, nil
 	case name == "type-of" && len(args) == 1:
 		area, err := parseNumber(args[0], 32)
 		if err != nil {
@@ -626,4 +757,18 @@ func parseCommand(args []string) (command, error) {
 		return func(c *s7.Client) error { return writtenLines(len(items), c.WriteMulti(items)) }, nil
 	}
 	return nil, errUsage
+}
+
+// alarmLine prints an alarm as ID STATE DOMAIN SEQUENCE NAME, then its texts by language.
+func alarmLine(a s7.Alarm) string {
+	line := fmt.Sprintf("0x%016X %s %d %d %s", a.CPUAlarmID, a.State, a.Domain, a.SequenceCounter, a.Name)
+	languages := make([]uint32, 0, len(a.Texts))
+	for l := range a.Texts {
+		languages = append(languages, l)
+	}
+	sort.Slice(languages, func(i, j int) bool { return languages[i] < languages[j] })
+	for _, l := range languages {
+		line += fmt.Sprintf(" %d=%q", l, a.Texts[l].AlarmText)
+	}
+	return line
 }

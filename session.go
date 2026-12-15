@@ -80,11 +80,16 @@ func frameRequest(request []byte, version byte, sessionKey []byte) []byte {
 // encodeRequest numbers and frames a request. With IntegrityId tracking the IntegrityId
 // goes before the payload's last integrityTail bytes (its fill).
 func (s *session) encodeRequest(function uint16, payload []byte, integrityTail int) pending {
-	seq := s.nextSequence()
 	flags := byte(0x36)
 	if s.sessionKey != nil || flags34Function(function) {
 		flags = 0x34
 	}
+	return s.encodeRequestFlags(function, payload, integrityTail, flags)
+}
+
+// encodeRequestFlags is encodeRequest with the transport flags given.
+func (s *session) encodeRequestFlags(function uint16, payload []byte, integrityTail int, flags byte) pending {
+	seq := s.nextSequence()
 	request := encodeRequestHeader(function, seq, s.id, flags)
 	p := pending{function: function, sequence: seq}
 	if s.usesIntegrityID() {

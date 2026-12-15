@@ -67,6 +67,20 @@ func answer(line string) string {
 			parts[i] = hex.EncodeToString(name)
 		}
 		value = strings.Join(parts, ",")
+	case "notification":
+		var note s7.Notification
+		note, n, err = s7.DecodeNotification(data)
+		value = s7.NotificationText(note)
+	case "alarm":
+		var alarm s7.AlarmNotification
+		alarm, n, err = s7.DecodeAlarmNotification(data)
+		if err == nil && n != len(data) {
+			return "err"
+		}
+		var ok bool
+		if value, ok = s7.AlarmText(alarm); !ok && err == nil {
+			return "err"
+		}
 	default:
 		return "err"
 	}

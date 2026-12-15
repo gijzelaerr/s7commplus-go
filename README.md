@@ -13,8 +13,13 @@ data blocks and the I, Q and M areas by byte range or by LID path, multi-item re
 writes split over several requests, symbolic tags by name (Block.Member[index], resolved
 from the PLC's type information), listing the data blocks and every tag, and reading the
 CPU state. Block properties work too, and SessionKey sessions renew their key every 25 minutes
-(`Options.SessionKeyRenewal`). Subscriptions and alarms are not there yet, and nothing has
-been run against a real controller. Do not connect this to production equipment: test
+(`Options.SessionKeyRenewal`), data subscriptions deliver change notifications with
+credit replenishment, and alarms can be read (`ReadAlarms`) or subscribed to
+(`SubscribeAlarms`, `ReceiveAlarms`), with their texts and associated values decoded as
+s7commplus does. `ReadIdentification` reads the CPU's I&M records and module name,
+`PLCTime` and `SetPLCTime` its clock, and `SetOperatingState` switches it between RUN and
+STOP. Nothing has been run against a real controller, and the emulator does not
+serve alarms: alarm decoding is checked against the Python client's on built messages. Do not connect this to production equipment: test
 only against an isolated, non-safety-critical controller.
 
 ```go
@@ -46,6 +51,22 @@ client, err := s7commplus.DialHostPort(ctx, "192.168.1.10", 102, &s7commplus.Opt
 A PLC that asks for a V1 SessionKey session (S7-1200 and S7-1500 without TLS) gets one
 automatically; `Options.Password` then runs its password legitimation.
 `RenewSessionKey` renews its key on demand.
+
+A data subscription sends every item first, then the items that changed:
+
+```go
+id, err := client.Subscribe([]s7commplus.SubscriptionItem{
+	s7commplus.SubscriptionItemOf(address), // from ResolveTags or a Symbol
+}, &s7commplus.SubscribeOptions{Cycle: 100 * time.Millisecond})
+for {
+	n, err := client.ReceiveNotification(5 * time.Second)
+	if errors.Is(err, s7commplus.ErrTimeout) {
+		continue // nothing changed; the session stays open
+	}
+	...
+}
+err = client.Unsubscribe(id)
+```
 
 Errors match `ErrConnection`, `ErrProtocol`, `ErrTimeout`, `ErrIntegrity`,
 `ErrAuthentication`, `ErrCertificate` or `ErrPLC` with `errors.Is`. A PLC error for a request or an item

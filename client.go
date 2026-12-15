@@ -113,6 +113,7 @@ type Client struct {
 	lastHeader      ResponseHeader
 
 	tls             *tls.Conn
+	cotp            *cotpConn
 	tlsState        tls.ConnectionState
 	peerFingerprint []byte
 	// omsSecret keys the new TLS legitimation; it rolls after each answer sent.
@@ -125,6 +126,11 @@ type Client struct {
 	peer       string
 	renewTimer *time.Timer
 	renewErr   error
+
+	subscriptions        map[uint32]*subscriptionState
+	alarmSubscriptions   map[uint32]bool
+	subscriptionCounter  byte
+	subscriptionRelation uint32
 }
 
 // Dial connects to the PLC at address (host:port; the S7CommPlus port is 102) and sets
