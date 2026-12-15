@@ -1,6 +1,7 @@
 package s7commplus
 
 import (
+	"encoding/hex"
 	"errors"
 	"strings"
 	"testing"
@@ -79,5 +80,20 @@ func TestCreateObjectFamilyOnlyFingerprint(t *testing.T) {
 		if isKeyFamily(text) {
 			t.Fatalf("%q is no key family", text)
 		}
+	}
+}
+
+// TestSessionKeyTypeInfoReadLayout pins browse's LID=1 type-info read in a V1 SessionKey
+// session to the frame the Python client sent a CPU 1500 on FW V1.8 in the lab
+// (2026-12-15): the V2 ObjectQualifier layout, then the IntegrityId before the four-byte
+// fill, 99 bytes in all. The PLC resets the connection on the 101-byte V1 layout.
+func TestSessionKeyTypeInfoReadLayout(t *testing.T) {
+	s := session{id: 0x3a3, sequence: 5, version: VersionV1, sessionKey: make([]byte, 32), withIntegrity: true, integrityRead: 2}
+	payload := buildReadPayload([]Address{{Area: 0x8A0E0001, LIDs: []uint32{1}}}, s.fixedQualifier())
+	p := s.encodeRequest(FunctionGetMultiVariables, payload, 4)
+	const lab = "310000054c00000005000003a3340000000001050088d0b8800102937601000004e88969001200000000896a001300896b00040000020000000072030000"
+	// The frame header and the HMAC envelope (0x20 and 32 bytes) come first.
+	if len(p.frame) != 99 || hex.EncodeToString(p.frame[37:]) != lab {
+		t.Fatalf("%d bytes: %x", len(p.frame), p.frame)
 	}
 }
