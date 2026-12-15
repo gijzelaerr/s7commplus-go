@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-// Tag names to LID paths, as lean-s7commplus Symbols.lean and s7commplus typeinfo
+// Tag names to LID paths, as s7commplus-lean Symbols.lean and s7commplus typeinfo
 // build_tree and build_flat_list resolve them. A symbolic read addresses a variable by
 // its access area and a path of LIDs. The type information gives, for each type
 // object, its members' LIDs, names and offset-info selectors; a data block's LID 1 holds
@@ -62,7 +62,7 @@ func collectTypeObjects(items []Item) []TypeObject {
 }
 
 // NameText is a name as text: UTF-8, or, when it is not UTF-8, each byte above 0x7F
-// shown as U+FFFD (lean-s7commplus nameText).
+// shown as U+FFFD (s7commplus-lean nameText).
 func NameText(name []byte) string {
 	if utf8.Valid(name) {
 		return string(name)

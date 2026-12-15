@@ -251,7 +251,7 @@ func TestTLSLegitimationReply(t *testing.T) {
 
 func TestTLSReplyIntegrity(t *testing.T) {
 	// A CPU 1511-1 PN FW V2.9.9 answers a DB read with read id 1 at sequence 4 with
-	// "... 00 00 05 00000000" (lean-s7commplus tlsReplyIntegrityId).
+	// "... 00 00 05 00000000" (s7commplus-lean tlsReplyIntegrityId).
 	kind, fill := tlsResponseIntegrity(FunctionGetMultiVariables)
 	body, err := stripIntegrity(kind, fill, mustHex(t, "0001120400010203000005"+"00000000"))
 	if err != nil || hex.EncodeToString(body) != "00011204000102030000" {

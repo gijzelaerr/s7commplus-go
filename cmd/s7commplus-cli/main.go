@@ -1,5 +1,5 @@
 // Command s7commplus-cli is a command-line S7CommPlus client with the commands and output
-// of lean-s7commplus's lean-s7commplus-cli, so that the same integration tests drive both:
+// of s7commplus-lean's lean-s7commplus-cli, so that the same integration tests drive both:
 //
 //	s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N]
 //	    [--sessionkey] [--session-key-fingerprint FF:KEYID] [--test-key2 HEX] [--renew]
@@ -283,7 +283,7 @@ func textOf(b []byte) string {
 
 // blockPropertiesLines are one "field value" line per property the block sent, then its
 // type info and, for a data block without an IdentES document, its kind
-// (lean-s7commplus blockPropertiesLines).
+// (s7commplus-lean blockPropertiesLines).
 func blockPropertiesLines(p s7.BlockProperties) []string {
 	kind := p.BlockType()
 	if kind == "" {

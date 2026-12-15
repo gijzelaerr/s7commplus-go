@@ -32,7 +32,7 @@ type cotpConn struct {
 }
 
 // maxTLSUnit is the most bytes one COTP data unit of TLS records carries: below the
-// 1024-byte TPDU s7commplus negotiates, as lean-s7commplus sends them.
+// 1024-byte TPDU s7commplus negotiates, as s7commplus-lean sends them.
 const maxTLSUnit = 1000
 
 func (c *cotpConn) Read(b []byte) (int, error) {

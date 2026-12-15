@@ -18,7 +18,7 @@ const (
 )
 
 // replyIntegrity says where a SessionKey session's reply carries its IntegrityId
-// (lean-s7commplus ResponseIntegrity).
+// (s7commplus-lean ResponseIntegrity).
 type replyIntegrity int
 
 const (
@@ -31,7 +31,7 @@ const (
 	integrityAfterBody
 )
 
-// responseIntegrity is lean-s7commplus responseIntegrity for key families 00 and 01:
+// responseIntegrity is s7commplus-lean responseIntegrity for key families 00 and 01:
 // where a controller, or the s7commplus emulator, puts a keyed reply's IntegrityId.
 func responseIntegrity(emulator bool, family sessionkey.Family, function uint16) (replyIntegrity, int) {
 	s71200 := family == sessionkey.FamilyS71200

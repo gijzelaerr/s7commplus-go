@@ -40,7 +40,7 @@ for TLS, subscriptions, alarms and the rest, and
 
 - [s7commplus](https://github.com/gijzelaerr/s7commplus-python), the Python client this
   one follows.
-- [lean-s7commplus](https://github.com/gijzelaerr/lean-s7commplus), a Lean 4 model of the
+- [s7commplus-lean](https://github.com/gijzelaerr/s7commplus-lean), a Lean 4 model of the
   protocol whose conformance corpus this client passes.
 - Ports in [C/C++](https://github.com/gijzelaerr/s7commplus-c),
   [Rust](https://github.com/gijzelaerr/s7commplus-rust) and

@@ -51,7 +51,7 @@ func (e *ReturnValueError) Error() string {
 // Is makes a ReturnValueError match ErrPLC.
 func (e *ReturnValueError) Is(target error) bool { return target == ErrPLC }
 
-// ShowCode formats a return value or error code as lean-s7commplus and the CLI print
+// ShowCode formats a return value or error code as s7commplus-lean and the CLI print
 // it: 0x and upper-case hex.
 func ShowCode(code uint64) string { return fmt.Sprintf("0x%X", code) }
 

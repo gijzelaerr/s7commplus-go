@@ -36,7 +36,7 @@ const (
 )
 
 // cpuStateOf decides the operating state from the items of an EXPLORE of theCPUexecUnit,
-// as lean-s7commplus cpuState does: the DINT member 0xD9E of each struct attribute 0x8BD
+// as s7commplus-lean cpuState does: the DINT member 0xD9E of each struct attribute 0x8BD
 // with struct id 0xD99 decides when the reply has one (8 RUN, 4 STOP); otherwise the UINT
 // attributes 0x1F80 and 0x1F81 do (1 and 7 RUN, 0 and 0 STOP). Anything else, or values
 // that disagree, is UNKNOWN.

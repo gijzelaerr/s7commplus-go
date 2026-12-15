@@ -197,7 +197,7 @@ type ItemResult struct {
 	Err   error
 }
 
-// readReply is a decoded GetMultiVariables reply (lean-s7commplus decodeReadReply).
+// readReply is a decoded GetMultiVariables reply (s7commplus-lean decodeReadReply).
 type readReply struct {
 	returnValue uint64
 	values      map[uint32]Value

@@ -2,7 +2,7 @@ package s7commplus
 
 import "encoding/binary"
 
-// The vartype (0xAB) and varname (0xAC) lists of a type object, as lean-s7commplus
+// The vartype (0xAB) and varname (0xAC) lists of a type object, as s7commplus-lean
 // TypeInfo.lean reads them: blocked lists, each block a big-endian 16-bit byte length
 // and its elements, ended by a block of length 0. The first block of a vartype list
 // starts with a four-byte FirstId. An element must end exactly at its block's end, and a
