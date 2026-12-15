@@ -34,8 +34,8 @@ KEYED = False
 PASSWORD = "secret"
 
 
-def cli(port: int, *args: str, emulator: bool = True) -> subprocess.CompletedProcess[str]:
-    prefix = ["--emulator"] if emulator else []
+def cli(port: int, *args: str, emulator: bool = True, flags: tuple[str, ...] = ()) -> subprocess.CompletedProcess[str]:
+    prefix = ["--emulator", *flags] if emulator else [*flags]
     if KEYED:
         prefix += ["--test-key2", KEY2.hex(), "--password", PASSWORD]
     return subprocess.run(
@@ -495,6 +495,88 @@ def run_family00_checks() -> None:
         emulator.wait(timeout=30)
 
 
+def start_emulator(*arguments: str) -> tuple[subprocess.Popen[str], int]:
+    emulator = subprocess.Popen(
+        [sys.executable, str(ROOT / "integration" / "emulator.py"), *arguments],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert emulator.stdout is not None
+    return emulator, int(emulator.stdout.readline())
+
+
+def stop_emulator(emulator: subprocess.Popen[str]) -> None:
+    if emulator.stdin is not None:
+        emulator.stdin.close()
+    emulator.wait(timeout=30)
+
+
+def key_probe_checks() -> None:
+    """A PLC that names only its key family, or no key: the client tries the family's
+    bundled keys, one session each, until the PLC accepts one, as the Python client does."""
+    global KEYED
+    KEYED = True
+    family01 = "01:BD426B091F08731A"  # the third bundled key of family 01
+    emulator, port = start_emulator("--sessionkey", "--fingerprint", family01, "--advertise", "family")
+    try:
+        info = cli(port, "session-info")
+        expect(
+            info.returncode == 0 and f"session-key {family01}" in info.stdout.splitlines(),
+            f"family-only key id: the client finds the accepted key: {info.stdout!r} {info.stderr!r}",
+        )
+        named = cli(port, "read", "1", "2", "4", flags=("--session-key-fingerprint", family01))
+        expect(
+            named.returncode == 0 and named.stdout.strip() == "02030405",
+            f"family-only key id: a named key connects: {named.stdout!r} {named.stderr!r}",
+        )
+        wrong = cli(port, "read", "1", "2", "4", flags=("--session-key-fingerprint", "01:A95850575DF7B3DE"))
+        expect(
+            wrong.returncode != 0 and "SessionKey setup was rejected" in wrong.stderr,
+            f"family-only key id: a named key the PLC refuses fails: {wrong.stderr.strip()!r}",
+        )
+        other = cli(port, "read", "1", "2", "4", flags=("--session-key-fingerprint", "00:0448ACCBD5A0BFD2"))
+        expect(
+            other.returncode != 0 and "does not belong" in other.stderr,
+            f"family-only key id: a key of another family is refused: {other.stderr.strip()!r}",
+        )
+        # The Python client (s7commplus-python f306889) does not probe here: its
+        # CreateObject parser keeps attribute 233 only as a full key id, so it never sees
+        # the family and sends no SecurityKey.
+    finally:
+        stop_emulator(emulator)
+
+    family00 = "00:181B7B0847D11694"  # the key TIA Portal V21 sent a CPU 1512SP F-1 PN
+    emulator, port = start_emulator("--sessionkey", "--fingerprint", family00, "--advertise", "none")
+    try:
+        info = cli(port, "session-info")
+        expect(
+            info.returncode == 0 and f"session-key {family00}" in info.stdout.splitlines(),
+            f"S7-1500 FW V1.8 without a key id: the client probes family 00: {info.stdout!r} {info.stderr!r}",
+        )
+        read = cli(port, "read", "1", "2", "4")
+        expect(
+            read.returncode == 0 and read.stdout.strip() == "02030405",
+            f"S7-1500 FW V1.8 without a key id: read: {read.stdout!r} {read.stderr!r}",
+        )
+        named = cli(port, "session-info", flags=("--session-key-fingerprint", family00))
+        expect(
+            named.returncode == 0 and f"session-key {family00}" in named.stdout.splitlines(),
+            f"S7-1500 FW V1.8 without a key id: a named key connects: {named.stdout!r} {named.stderr!r}",
+        )
+        client = Client()
+        client.connect("127.0.0.1", port=port, password=PASSWORD)
+        try:
+            expect(
+                client._connection._session_key == SESSION_KEY,
+                "S7-1500 FW V1.8 without a key id: the Python client finds the key too",
+            )
+        finally:
+            client.disconnect()
+    finally:
+        stop_emulator(emulator)
+
+
 def main() -> None:
     subprocess.run(["go", "build", "-o", str(CLI), "./cmd/s7commplus-cli"], cwd=ROOT, check=True)
     run_checks(None)
@@ -502,6 +584,7 @@ def main() -> None:
     patch_python_authenticator()
     run_checks(8, sessionkey=True)
     run_family00_checks()
+    key_probe_checks()
     print("integration: all checks passed")
 
 

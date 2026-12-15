@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"strconv"
 	"unicode/utf8"
 
 	"github.com/gijzelaerr/s7commplus-go/sessionkey"
@@ -35,9 +36,13 @@ type session struct {
 	createReturnValue    uint64
 	subscriptionID       uint32
 	serverSessionVersion []byte
-	fingerprint          string
-	challenge            []byte
-	role, roles          *uint32
+	// fingerprint is the public key the PLC advertised: a full key id "FF:HHHHHHHHHHHHHHHH",
+	// only its key family "FF", or empty.
+	fingerprint string
+	// keyFingerprint is the public key the session's SecurityKey used.
+	keyFingerprint string
+	challenge      []byte
+	role, roles    *uint32
 }
 
 // pending is a request that encodeRequest framed, for sending and checking its reply.
@@ -249,7 +254,9 @@ func (s *session) applyCreateObjectReply(version byte, payload []byte) error {
 		}
 		switch {
 		case it.ID == IDObjectVariableTypeName && s.fingerprint == "":
-			if text, ok := it.Value.Text(); ok && utf8.ValidString(text) && utf8.RuneCountInString(text) == 19 && []rune(text)[2] == ':' {
+			// A full key id, or only the key family, as older PLCs advertise it
+			// (s7commplus parse_family_identifier).
+			if text, ok := it.Value.Text(); ok && utf8.ValidString(text) && (isKeyID(text) || isKeyFamily(text)) {
 				s.fingerprint = text
 			}
 		case it.ID == IDServerSessionRequest && s.challenge == nil && it.Value.Kind == KindArray && it.Value.Datatype == TypeUSInt:
@@ -330,4 +337,18 @@ func (s *session) encodeDeleteSession() []byte {
 	r := encodeRequestHeader(FunctionDeleteObject, seq, s.id, 0x34)
 	r = append(r, 0, 0, 0, 0)
 	return encodeFrame(s.version, r)
+}
+
+// isKeyID says whether text is a full public key id "FF:HHHHHHHHHHHHHHHH".
+func isKeyID(text string) bool {
+	return utf8.RuneCountInString(text) == 19 && []rune(text)[2] == ':'
+}
+
+// isKeyFamily says whether text names only a key family: two hex digits.
+func isKeyFamily(text string) bool {
+	if len(text) != 2 {
+		return false
+	}
+	_, err := strconv.ParseUint(text, 16, 8)
+	return err == nil
 }

@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf16"
@@ -68,6 +70,12 @@ type Options struct {
 	// renews its key; zero means DefaultSessionKeyRenewal, a negative value turns the
 	// renewal off (the PLC then ends the session when the key expires).
 	SessionKeyRenewal time.Duration
+	// SessionKeyFingerprint names the public key ("FF:HHHHHHHHHHHHHHHH") for a V1
+	// SessionKey session with a PLC that advertises only its key family, or no key at all
+	// (an S7-1500 on FW V1.8). Empty: Dial tries each bundled key of the family, one
+	// session per candidate, until the PLC accepts one. A key id the PLC advertises in
+	// full wins over this.
+	SessionKeyFingerprint string
 	// TestKey2 replaces the random key2 of the SessionKey blob, so that the session key
 	// matches one an emulator was configured with. Never set it against a PLC.
 	TestKey2 []byte
@@ -133,9 +141,15 @@ type Client struct {
 	legitimation *LegitimationReport
 
 	// peer is the address dialled, for remembering PLCs that refuse renewals.
-	peer       string
-	renewTimer *time.Timer
-	renewErr   error
+	peer string
+	// probedKey is the bundled public key a probe found the PLC accepts, for reconnects.
+	probedKey string
+	// probeFamily is the key family to probe after a setup that found none to use;
+	// awaitingKeySetup says a SessionSetup with a SecurityKey was sent and not accepted.
+	probeFamily      string
+	awaitingKeySetup bool
+	renewTimer       *time.Timer
+	renewErr         error
 
 	// reconnectMu serializes automatic reconnects; generation counts reconnects.
 	reconnectMu       sync.Mutex
@@ -169,7 +183,69 @@ func Dial(ctx context.Context, address string, opts *Options) (*Client, error) {
 }
 
 // open dials the PLC and sets up the session on a client whose session state is fresh.
+// A V1 SessionKey PLC that names only its key family, or no key (an S7-1500 on FW V1.8,
+// family 00), gets each bundled key of the family in turn, one session per candidate,
+// as s7commplus Client probes them; the accepted key is kept for reconnects.
 func (c *Client) open(ctx context.Context) error {
+	err := c.openOnce(ctx, c.keyCandidate())
+	if err == nil {
+		return nil
+	}
+	tried := map[string]bool{}
+	if c.opts.SessionKeyFingerprint == "" && c.probedKey != "" && c.awaitingKeySetup {
+		// The key that worked before is refused now: probe the rest of its family.
+		tried[c.probedKey] = true
+		c.probeFamily = c.probedKey[:2]
+		c.probedKey = ""
+	}
+	if c.probeFamily == "" || c.opts.SessionKeyFingerprint != "" {
+		return err
+	}
+	family, _ := strconv.ParseUint(c.probeFamily, 16, 8)
+	candidates := sessionkey.Fingerprints(sessionkey.Family(family))
+	rejected := 0
+	for _, candidate := range candidates {
+		if tried[candidate] {
+			continue
+		}
+		c.resetSessionState()
+		err = c.openOnce(ctx, candidate)
+		if err == nil {
+			c.probedKey = candidate
+			return nil
+		}
+		if !c.awaitingKeySetup {
+			return err
+		}
+		rejected++
+		if ctx.Err() != nil {
+			return err
+		}
+	}
+	if rejected == 0 {
+		return err
+	}
+	return fmt.Errorf("%w: the PLC refused all %d bundled public keys of key family %02X (last: %w)", ErrConnection, rejected, family, err)
+}
+
+// keyCandidate is the public key to offer a PLC that does not name its key in full.
+func (c *Client) keyCandidate() string {
+	if c.opts.SessionKeyFingerprint != "" {
+		return c.opts.SessionKeyFingerprint
+	}
+	return c.probedKey
+}
+
+// resetSessionState clears what a failed connection attempt left, before the next one.
+func (c *Client) resetSessionState() {
+	c.s = session{}
+	c.protectionLevel, c.notifications, c.lastHeader = nil, nil, ResponseHeader{}
+}
+
+// openOnce dials the PLC and sets up one session, offering candidate as the public key
+// when the PLC does not name its key in full.
+func (c *Client) openOnce(ctx context.Context, candidate string) error {
+	c.probeFamily, c.awaitingKeySetup = "", false
 	deadline := time.Now().Add(c.opts.Timeout)
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
@@ -190,7 +266,7 @@ func (c *Client) open(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := c.setup(deadline); err != nil {
+	if err := c.setup(deadline, candidate); err != nil {
 		c.closeTransport()
 		return err
 	}
@@ -232,7 +308,7 @@ func DialHostPort(ctx context.Context, host string, port int, opts *Options) (*C
 // the SecurityKey of a V1 SessionKey session when the PLC asks for one), the SessionKey
 // activation and password legitimation, and reads the protection level, as s7commplus
 // S7CommPlusConnection.connect does without TLS.
-func (c *Client) setup(deadline time.Time) error {
+func (c *Client) setup(deadline time.Time, candidate string) error {
 	p := c.s.encodeCreateObject()
 	if err := c.sendFrame(p.frame); err != nil {
 		return err
@@ -251,8 +327,12 @@ func (c *Client) setup(deadline time.Time) error {
 		return connectionError("PLC reports S7CommPlus V%d, which needs TLS: connect with Options.TLS", c.s.version)
 	}
 	var securityKey, sessionKey []byte
-	if !c.s.tls && c.s.challenge != nil && c.s.fingerprint != "" {
-		publicKey, family, err := sessionkey.PublicKey(c.s.fingerprint)
+	if !c.s.tls && c.s.challenge != nil {
+		fingerprint, err := c.chooseKey(candidate)
+		if err != nil {
+			return err
+		}
+		publicKey, family, err := sessionkey.PublicKey(fingerprint)
 		if err != nil {
 			return errNoSessionKey(err.Error())
 		}
@@ -266,9 +346,10 @@ func (c *Client) setup(deadline time.Time) error {
 			return errNoSessionKey(err.Error())
 		}
 		securityKey = encodeSecurityKey(publicKey, family, blob, sessionKey)
-		c.s.family, c.s.publicKey = family, publicKey
+		c.s.family, c.s.publicKey, c.s.keyFingerprint = family, publicKey, fingerprint
 	}
 	setup := c.s.encodeSessionSetup(securityKey)
+	c.awaitingKeySetup = securityKey != nil
 	if err := c.sendFrame(setup.frame); err != nil {
 		return err
 	}
@@ -287,6 +368,7 @@ func (c *Client) setup(deadline time.Time) error {
 		}
 		return fmt.Errorf("%w: %s was rejected by the PLC (return value %s)", ErrConnection, what, ShowCode(rv))
 	}
+	c.awaitingKeySetup = false
 	if sessionKey != nil {
 		c.s.sessionKey = sessionKey
 		c.s.withIntegrity = true
@@ -853,4 +935,41 @@ func decodeName(b []byte) string {
 		runes[i] = rune(x)
 	}
 	return string(runes)
+}
+
+// s71500OrderNumber matches an S7-1500 order number in a ServerSessionVersion device
+// string: "6ES7 51x-" or the SIPLUS "6AG1 51x-" (s7commplus _S7_1500_ORDER_NUMBER).
+var s71500OrderNumber = regexp.MustCompile(`(?:^|;)\s*(?:6ES7|6AG1) 51\d-`)
+
+// chooseKey picks the public key for a V1 SessionKey session: the key id the PLC
+// advertised, else the candidate (Options.SessionKeyFingerprint or a probed key), which
+// must belong to the advertised family. A PLC that names only its family, or an S7-1500
+// that names none (a CPU 1512SP F-1 PN on FW V1.8.4 accepts the bundled family-00 key
+// TIA Portal V21 sends, capture of 2026-11-30), without a candidate sets probeFamily.
+func (c *Client) chooseKey(candidate string) (string, error) {
+	advertised := c.s.fingerprint
+	if isKeyID(advertised) {
+		return advertised, nil
+	}
+	if advertised == "" {
+		if device, ok := SessionVersionString(c.s.serverSessionVersion); ok && s71500OrderNumber.MatchString(device) {
+			advertised = "00"
+		}
+	}
+	switch {
+	case advertised != "" && candidate != "":
+		if len(candidate) < 2 || !strings.EqualFold(candidate[:2], advertised) {
+			return "", fmt.Errorf("%w: the SessionKey fingerprint %s does not belong to the PLC's key family %s",
+				ErrConnection, candidate, advertised)
+		}
+		return candidate, nil
+	case candidate != "":
+		return candidate, nil
+	case advertised != "":
+		c.probeFamily = strings.ToUpper(advertised)
+		family, _ := strconv.ParseUint(advertised, 16, 8)
+		return "", errNoSessionKey(fmt.Sprintf("the PLC names only its key family %s; set Options.SessionKeyFingerprint to one of %s",
+			c.probeFamily, strings.Join(sessionkey.Fingerprints(sessionkey.Family(family)), ", ")))
+	}
+	return "", errNoSessionKey("the PLC sends a challenge but names no public key; set Options.SessionKeyFingerprint")
 }

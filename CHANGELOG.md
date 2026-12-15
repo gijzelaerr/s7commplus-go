@@ -5,7 +5,9 @@
 First release.
 
 - Sessions: plain V1, V1 SessionKey (S7-1200 and S7-1500 key families, with key
-  renewal and password legitimation) and TLS (certificate pinning or CA verification,
+  renewal and password legitimation; a PLC that names only its key family, or none
+  as an S7-1500 on FW V1.8, gets each bundled key of the family in turn, or the one
+  named by `Options.SessionKeyFingerprint`) and TLS (certificate pinning or CA verification,
   legacy and new legitimation).
 - Reading and writing data blocks and the I, Q and M areas, by byte range or LID path,
   with multi-item batching.
