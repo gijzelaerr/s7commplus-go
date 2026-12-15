@@ -19,11 +19,11 @@ func (c *Client) SecuredSession() bool {
 }
 
 // ServerSessionRoles is the ServerSession.Roles mask (attribute 305), when the PLC sent
-// it with a Role. The bits are not decoded.
+// it. The bits are not decoded.
 func (c *Client) ServerSessionRoles() (uint32, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.s.role == nil || c.s.roles == nil {
+	if c.s.roles == nil {
 		return 0, false
 	}
 	return *c.s.roles, true

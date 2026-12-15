@@ -118,13 +118,5 @@ func (c *cursor) vi64() (int64, error) {
 	return v, nil
 }
 
-func (c *cursor) finish() error {
-	if c.remaining() != 0 {
-		return c.fail("unexpected bytes after the end")
-	}
-	return nil
-}
-
-func be16(v uint16) []byte { return binary.BigEndian.AppendUint16(nil, v) }
 func be32(v uint32) []byte { return binary.BigEndian.AppendUint32(nil, v) }
 func be64(v uint64) []byte { return binary.BigEndian.AppendUint64(nil, v) }
