@@ -10,7 +10,7 @@ import (
 // typeInfoReply is the reply body to an EXPLORE of the type-information container, cut to
 // the type object 0x92000029 of DB_AllTypes_Std, DB41 of a CPU 1512C-1 PN FW V2.9 (s7commplus
 // tests/fixtures/s7_1500_db_alltypes_std.py, MIT), without the ExploreId and IntegrityId,
-// as lean-s7commplus tls/integration.py serves it.
+// as s7commplus-lean tls/integration.py serves it.
 const typeInfoReply = "" +
 	"00a10000021984163000a38169001500a192000029837f2000a38169001500a38308000c80000003a38314000400a384" +
 	"110005b0e8edbbdab3d1f328a38b5e00048750a38b5f000801a384630017000006068c07000487508c080004008c0900" +

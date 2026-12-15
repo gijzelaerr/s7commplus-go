@@ -55,7 +55,7 @@
 //
 // # Conformance
 //
-// The codecs pass the conformance corpus of lean-s7commplus, a Lean 4 model of the
+// The codecs pass the conformance corpus of s7commplus-lean, a Lean 4 model of the
 // protocol, and the session behaviour follows the Python s7commplus package, whose
 // request bytes and decodes the tests compare with.
 package s7commplus

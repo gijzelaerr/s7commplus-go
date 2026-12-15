@@ -1,6 +1,6 @@
 """The Go CLI over TLS against the Python s7commplus emulator with TLS.
 
-Follows lean-s7commplus tls/integration.py, whose TLS CLI has the same options and
+Follows s7commplus-lean tls/integration.py, whose TLS CLI has the same options and
 messages: makes a self-signed ECDSA P-256 certificate, starts the emulator with TLS
 (records in COTP data units after InitSSL, as on a real S7-1500) and protocol V2, and
 runs cmd/s7commplus-cli against it with the right pin, with --insecure and with the
@@ -13,7 +13,7 @@ captured from an S7-1500.
 A wrong pin must fail before the session opens.
 
 The emulator cannot legitimate over TLS: its ServerSessionVersion carries no device
-string and it accepts any SetVariable. `LegitimatingServer` (from lean-s7commplus) adds
+string and it accepts any SetVariable. `LegitimatingServer` (from s7commplus-lean) adds
 a device string and a protection level and checks each legitimation write against
 s7commplus's own `build_legacy_response` and `build_new_response`, the latter with the
 OMS secret from the emulator's side of the TLS session (its key log and the RFC 8446

@@ -205,7 +205,7 @@ func (s *session) encodeCreateObject() pending {
 }
 
 // applyCreateObjectReply takes the session id, the protocol version and the session
-// attributes from the CreateObject reply (lean-s7commplus decodeCreateObjectReply).
+// attributes from the CreateObject reply (s7commplus-lean decodeCreateObjectReply).
 func (s *session) applyCreateObjectReply(version byte, payload []byte) error {
 	c := newCursor(payload)
 	rv, err := c.vu64()

@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Notifications (opcode 0x33) a PLC sends for a subscription, as lean-s7commplus
+// Notifications (opcode 0x33) a PLC sends for a subscription, as s7commplus-lean
 // Notification.lean and Alarm.lean decode them (layout from s7commplus
 // subscription.parse_subscription_notification and alarm.parse_alarm_notification):
 //
@@ -311,7 +311,7 @@ func timestampText(t *uint64) string {
 	return strconv.FormatUint(*t, 10)
 }
 
-// NotificationText is the decode oracle's view of a notification (lean-s7commplus
+// NotificationText is the decode oracle's view of a notification (s7commplus-lean
 // DecodeMain notificationText): ID:TICK:SEQUENCE:TIMESTAMP:COUNTER:VALUES:ERRORS, VALUES
 // as REF=HEX and ERRORS as REF=STATUS, each sorted by reference, the last of two items
 // with the same reference kept, as s7commplus's dictionaries do.
@@ -340,7 +340,7 @@ func NotificationText(n Notification) string {
 		timestampText(n.Timestamp), n.ChangeCounter, render(values), render(errors))
 }
 
-// AlarmText is the decode oracle's view of an alarm notification (lean-s7commplus
+// AlarmText is the decode oracle's view of an alarm notification (s7commplus-lean
 // DecodeMain alarmText): ID:TICK:SEQUENCE:TIMESTAMP:COUNTER:ALARMS, ALARMS the alarm view
 // of each alarm-class object, joined by commas; false when an alarm field is not an
 // integer.

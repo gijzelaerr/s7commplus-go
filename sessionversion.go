@@ -30,7 +30,7 @@ func (m LegitimationMode) String() string {
 // SessionVersionString returns the device string of a ServerSessionVersion, such as
 // "1;6ES7 512-1CK01-0AB0;V2.9": the first place where the PAOM string element (319, VLQ
 // 82 3f) is followed by a WString that is valid UTF-8, as s7commplus
-// extract_session_version_string and lean-s7commplus sessionVersionString find it.
+// extract_session_version_string and s7commplus-lean sessionVersionString find it.
 func SessionVersionString(raw []byte) (string, bool) {
 	for index := 0; index+2 <= len(raw); index++ {
 		if raw[index] != 0x82 || raw[index+1] != 0x3f {
@@ -140,7 +140,7 @@ func asciiUpper(s string) string {
 }
 
 // DecideLegitimationMode is the exchange the firmware of a device string expects, as
-// s7commplus decide_legitimation_mode and lean-s7commplus decideLegitimationMode decide.
+// s7commplus decide_legitimation_mode and s7commplus-lean decideLegitimationMode decide.
 func DecideLegitimationMode(text string) LegitimationMode {
 	series, firmware, ok := parsePaom(text)
 	if !ok {

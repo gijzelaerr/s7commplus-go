@@ -2,7 +2,7 @@ package vlq
 
 import "math/bits"
 
-// The encoders write the shortest form, as s7commplus (vlq.py) and lean-s7commplus
+// The encoders write the shortest form, as s7commplus (vlq.py) and s7commplus-lean
 // (Vlq.encodeUInt32 and the others) do: the fewest seven-bit groups that hold the value,
 // and for 64-bit values that need more than eight groups the nine-byte form, whose last
 // byte carries eight bits.

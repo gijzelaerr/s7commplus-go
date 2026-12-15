@@ -178,7 +178,7 @@ func (c *Client) ReadTags(tags []string) (results []ItemResult, err error) {
 }
 
 // WriteTags writes typed values to several tags by name (the PValue type given, as in
-// lean-s7commplus writeTags). Refused items are reported as a *WriteError.
+// s7commplus-lean writeTags). Refused items are reported as a *WriteError.
 func (c *Client) WriteTags(tags []string, values []Value) error {
 	if len(tags) != len(values) {
 		return fmt.Errorf("%d tags and %d values", len(tags), len(values))

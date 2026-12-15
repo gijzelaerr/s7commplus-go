@@ -17,7 +17,7 @@ python integration/run.py   # plain and SessionKey sessions, split replies
 python integration/tls.py   # TLS sessions and password legitimation
 ```
 
-`cmd/s7commplus-cli` speaks the command-line contract of lean-s7commplus's
+`cmd/s7commplus-cli` speaks the command-line contract of s7commplus-lean's
 `lean-s7commplus-cli`, so the same checks drive both.
 
 ## Vectors from the Python client
@@ -38,16 +38,16 @@ Regenerate them after bumping `S7COMMPLUS_PIN`, e.g.
 
 ## Conformance corpus
 
-`CORPUS_PIN` is the lean-s7commplus commit whose `conformance/v1` corpus the decoders
+`CORPUS_PIN` is the s7commplus-lean commit whose `conformance/v1` corpus the decoders
 must pass, and `CORPUS_KINDS` the decoder kinds they implement:
 
 ```console
 go build ./cmd/s7commplus-decode-oracle
-python lean-s7commplus/integration/conformance.py check-oracle --kinds "$(cat CORPUS_KINDS)" ./s7commplus-decode-oracle
+python s7commplus-lean/integration/conformance.py check-oracle --kinds "$(cat CORPUS_KINDS)" ./s7commplus-decode-oracle
 ```
 
 A scheduled workflow opens a pull request when the corpus changes. A protocol bug is
-fixed by adding a corpus case in lean-s7commplus first, so that it fails here and in
+fixed by adding a corpus case in s7commplus-lean first, so that it fails here and in
 every other implementation until each is fixed.
 
 ## Releases

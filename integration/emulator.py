@@ -1,7 +1,7 @@
 """Run the Python s7commplus emulator for the Go client.
 
 Prints the port on the first line, then serves until stdin closes. DB1 holds the bytes
-0..15, DB7 four zero bytes (as lean-s7commplus integration/emulator.py sets them up).
+0..15, DB7 four zero bytes (as s7commplus-lean integration/emulator.py sets them up).
 With MAX_RESPONSE_PDU, the emulator splits every reply after the session setup into
 fragments of at most that many bytes. With `--sessionkey`, it runs in V1 SessionKey mode
 (integration/sessionkey_emulator.py) with a key of family 01, or of family 00 with

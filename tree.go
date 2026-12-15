@@ -2,7 +2,7 @@ package s7commplus
 
 import "fmt"
 
-// The object tree, as lean-s7commplus Tree.lean reads it: a flat sequence of items with a
+// The object tree, as s7commplus-lean Tree.lean reads it: a flat sequence of items with a
 // stack of open objects and structs.
 //
 //	A1 relation id (big-endian), class id, class flags, attribute id (VLQs) and, when the

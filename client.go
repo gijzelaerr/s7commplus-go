@@ -58,7 +58,7 @@ type Options struct {
 	TLSCertificates []tls.Certificate
 	// Emulator says the peer is the s7commplus emulator, whose SessionKey replies place
 	// their IntegrityIds differently from a controller of the same key family
-	// (lean-s7commplus responseIntegrity) and whose EXPLORE replies have no ExploreId.
+	// (s7commplus-lean responseIntegrity) and whose EXPLORE replies have no ExploreId.
 	Emulator bool
 	// AutoReconnect: a read that finds the connection dropped reconnects and runs once
 	// more (see SetAutoReconnect). Writes are never retried.
@@ -883,7 +883,7 @@ func (c *Client) ListDataBlocks() ([]DataBlock, error) {
 
 // collectDataBlocks takes each data-block object (class 2574) with its own name and
 // number attributes: an instance data block holds nested objects with names of their
-// own (lean-s7commplus collectDataBlocks).
+// own (s7commplus-lean collectDataBlocks).
 func collectDataBlocks(items []Item) []DataBlock {
 	var out []DataBlock
 	depth, level := 0, -1

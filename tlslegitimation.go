@@ -23,7 +23,7 @@ const (
 
 // tlsResponseIntegrity says where a reply over TLS (V2 frames with IntegrityIds, no
 // SessionKey) carries its IntegrityId: read and write replies after the body and before
-// four zero bytes (lean-s7commplus TlsClient.readExchange and writeExchange, from a CPU
+// four zero bytes (s7commplus-lean TlsClient.readExchange and writeExchange, from a CPU
 // 1511-1 PN FW V2.9.9 and the s7commplus emulator), every other reply after a body that
 // starts with the return value; an EXPLORE reply's id follows its ExploreId.
 func tlsResponseIntegrity(function uint16) (replyIntegrity, int) {

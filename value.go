@@ -7,7 +7,7 @@ import (
 	"github.com/gijzelaerr/s7commplus-go/vlq"
 )
 
-// The decoders here accept what lean-s7commplus's PValue.lean and Tree.lean accept: scalar
+// The decoders here accept what s7commplus-lean's PValue.lean and Tree.lean accept: scalar
 // PValues (flags 0x00, or 0x80 as a CPU 1512SP F-1 PN FW V1.8.4 sends), fixed-size arrays
 // of fixed-width elements and arrays of BLOBs (flags 0x10, or 0x90), and sparse arrays of
 // BLOBs or WSTRINGs (flags 0x40). Arrays of VLQ elements and packed structs are refused
@@ -145,7 +145,7 @@ func scalarWidth(datatype byte) (int, bool) {
 	return 0, false
 }
 
-// arrayElementSize is the element size of the array datatypes lean-s7commplus accepts,
+// arrayElementSize is the element size of the array datatypes s7commplus-lean accepts,
 // or 0.
 func arrayElementSize(datatype byte) int {
 	switch datatype {

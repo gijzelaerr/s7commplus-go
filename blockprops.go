@@ -4,7 +4,7 @@ import "fmt"
 
 // Block properties: what TIA Portal shows for a block, read from the reply to an EXPLORE
 // of the block's own relation id that asks for BlockPropertyAttributes, as s7commplus
-// block_properties.parse_block_properties and lean-s7commplus BlockProperties.lean read
+// block_properties.parse_block_properties and s7commplus-lean BlockProperties.lean read
 // them. The block is the first object in the reply with that relation id. Only its own
 // attributes count, not those of the objects and structs inside it, and of an attribute
 // sent twice the first one counts. An attribute of another form counts as absent.

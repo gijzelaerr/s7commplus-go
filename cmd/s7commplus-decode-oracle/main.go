@@ -1,4 +1,4 @@
-// Command s7commplus-decode-oracle answers the lean-s7commplus conformance corpus: `KIND HEX`
+// Command s7commplus-decode-oracle answers the s7commplus-lean conformance corpus: `KIND HEX`
 // lines in, `ok RESULT CONSUMED` or `err` out, as DecodeMain.lean answers. Kinds this
 // module does not decode yet answer `err`.
 package main

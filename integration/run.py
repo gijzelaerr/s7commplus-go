@@ -4,7 +4,7 @@ Builds cmd/s7commplus-cli, starts integration/emulator.py, runs the CLI against 
 checks each result against the emulator's data and against the Python client, with
 whole replies, with replies split into 8-byte fragments, and in V1 SessionKey sessions
 with split replies and a key of family 01, then of family 00. The checks follow
-lean-s7commplus integration/run.py, whose CLI has the same commands and output. In the
+s7commplus-lean integration/run.py, whose CLI has the same commands and output. In the
 SessionKey passes both clients get key2 instead of drawing it, so that the session key
 they derive from it and the emulator's challenge is the one the emulator holds; the
 emulator cannot decrypt the blob and accepts any legitimation answer, which the
