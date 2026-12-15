@@ -1,0 +1,70 @@
+"""Write testdata/requests.json: request bytes as the Python s7commplus client builds them.
+
+The Go tests (request_test.go) build the same requests and compare them byte for byte.
+Regenerate with the s7commplus version CI pins:
+
+    python integration/request_vectors.py > testdata/requests.json
+"""
+
+import json
+import sys
+
+from s7commplus import client as c
+from s7commplus._handshake import _build_get_var_substreamed_payload, _build_session_setup_frame
+from s7commplus.connection import S7CommPlusConnection
+from s7commplus.protocol import DataType, ProtocolVersion
+
+V1, V2 = ProtocolVersion.V1, ProtocolVersion.V2
+
+# A ServerSessionVersion struct with a PAOM device string (element 319) to strip.
+SSV = bytes.fromhex("00170000013a823b00048482410082" "3c00048140823d0004" "8480c040823e0004" "84820401" "823f00150a" "3120303030302d3030")
+SSV += bytes.fromhex("00")
+
+
+def cases() -> list[dict[str, object]]:
+    out: list[dict[str, object]] = []
+
+    def add(name: str, data: bytes, **inputs: object) -> None:
+        out.append({"name": name, "hex": data.hex(), **inputs})
+
+    for version, fixed in ((V1, True), (V2, False)):
+        reads = [(1, 0, 4), (7, 2, 300), (65535, 4294967295, 1)]
+        add(f"read fixed={fixed}", c._build_read_payload(reads, version), fixed=fixed, reads=reads)
+        writes = [(1, 0, b"\xaa\xbb"), (300, 70000, bytes(range(200)))]
+        add(
+            f"write fixed={fixed}",
+            c._build_write_payload([(db, start, data, DataType.BLOB) for db, start, data in writes], version),
+            fixed=fixed,
+            writes=[[db, start, data.hex()] for db, start, data in writes],
+        )
+        add(f"area read fixed={fixed}", c._build_area_read_payload(82, 10, 2, version), fixed=fixed, area=[82, 10, 2])
+        symbolic = [(0x8A0E0001, [3, 0, 4], 0), (82, [1, 7, 300], 0x12345678)]
+        add(
+            f"symbolic read fixed={fixed}",
+            c._build_multi_symbolic_read_payload(symbolic, version),
+            fixed=fixed,
+            symbolic=[[area, lids, crc] for area, lids, crc in symbolic],
+        )
+        add(
+            f"get var substreamed fixed={fixed}",
+            _build_get_var_substreamed_payload(0x12345, 1842, protocol_version=version),
+            fixed=fixed,
+            object=0x12345,
+            address=1842,
+        )
+    add("explore", c._build_explore_request(3, [233, 2521]), object=3, attributes=[233, 2521])
+    add("explore no attributes", c._build_explore_request(52, []), object=52, attributes=[])
+
+    conn = S7CommPlusConnection("127.0.0.1")
+    add("create object", conn._encode_create_object().frame)
+    add("session setup", _build_session_setup_frame(0x70000123, 1, SSV, V1), session=0x70000123, sequence=1, ssv=SSV.hex())
+    conn._session_id = 0x70000123
+    conn._protocol_version = V1
+    conn._sequence_number = 9
+    add("delete session", conn._encode_delete_session(), session=0x70000123, sequence=9)
+    return out
+
+
+if __name__ == "__main__":
+    lines = [json.dumps(case) for case in cases()]
+    sys.stdout.write("[\n" + ",\n".join(lines) + "\n]\n")

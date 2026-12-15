@@ -5,16 +5,48 @@ S7-1500), using only the standard library. Its codecs are
 checked against the [lean-s7commplus](https://github.com/gijzelaerr/lean-s7commplus)
 conformance corpus, the language-neutral cases generated from the Lean model.
 
-**Status:** started. The VLQ decoders pass the corpus's `u32`, `u64`, `i32` and `i64`
-cases. There is no client yet. Do not connect this to production equipment: test only
-against an isolated, non-safety-critical controller.
+**Status:** early. Plain (V1, no TLS) sessions work against the Python s7commplus
+emulator: reading and writing data blocks and the I, Q and M areas by byte range or by
+LID path, multi-item reads and writes split over several requests, listing the data
+blocks and reading the CPU state. V1 SessionKey sessions, TLS (V2/V3), password
+legitimation, symbolic tags and subscriptions are not there yet, so most real S7-1200
+and S7-1500 controllers cannot be reached with it today. Do not connect this to
+production equipment: test only against an isolated, non-safety-critical controller.
 
-## Build
+```go
+client, err := s7commplus.DialHostPort(ctx, "192.168.1.10", 102, nil)
+if err != nil {
+	return err
+}
+defer client.Close()
+data, err := client.ReadDB(1, 0, 4)
+err = client.WriteDB(1, 0, []byte{1, 2, 3, 4})
+results, err := client.ReadMulti([]s7commplus.Address{
+	s7commplus.DBAddress(1, 0, 4),
+	s7commplus.AreaAddress(s7commplus.AreaMarkers, 10, 2),
+})
+```
+
+Errors match `ErrConnection`, `ErrProtocol`, `ErrTimeout`, `ErrIntegrity`,
+`ErrAuthentication` or `ErrPLC` with `errors.Is`. A PLC error for a request or an item
+leaves the session open; any other failure closes it.
+
+## Build and test
 
 ```console
 go test ./...
-go build ./cmd/s7commplus-decode-oracle
+go build ./cmd/s7commplus-cli ./cmd/s7commplus-decode-oracle
+python -m pip install "s7commplus @ git+https://github.com/gijzelaerr/s7commplus@$(cat S7COMMPLUS_PIN)"
+python integration/run.py
 ```
+
+`cmd/s7commplus-cli` has the commands and the output of lean-s7commplus's
+`lean-s7commplus-cli` (`read`, `write`, `browse`, `cpu-state`, `read-lids`,
+`read-multi`, `write-multi`, `read-lids-multi`, `write-lids-multi` so far), and
+`integration/run.py` runs the same checks as lean-s7commplus's against the Python
+emulator, with whole replies and with replies split into 8-byte fragments.
+`testdata/requests.json` holds request bytes the pinned Python client builds
+(`integration/request_vectors.py`); the Go builders must match them byte for byte.
 
 ## Conformance
 

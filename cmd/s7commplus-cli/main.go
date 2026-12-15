@@ -1,0 +1,365 @@
+// Command s7commplus-cli is a command-line S7CommPlus client with the commands and output
+// of lean-s7commplus's lean-s7commplus-cli, so that the same integration tests drive both:
+//
+//	s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] HOST PORT COMMAND...
+//
+//	read DB START SIZE                 the bytes as hex
+//	write DB START HEX
+//	browse                             "number name" per data block
+//	cpu-state                          RUN, STOP or UNKNOWN
+//	read-lids AREA LID...              the datatype and the value's bytes
+//	read-multi DB:START:SIZE...        one line per range
+//	write-multi DB:START:HEX...        one line per item
+//	read-lids-multi AREA:LID:LID...    one line per variable
+//	write-lids-multi AREA:LID:LID=HEX...  one line per variable
+//
+// The multi-item commands print, per item in order, the bytes as hex (read-multi), the
+// datatype and bytes (read-lids-multi), ok (write-multi, write-lids-multi, which writes
+// each value as a BLOB), or "error 0xCODE" with the PLC's error for that item; they exit
+// 0 when some items fail. --max-items and --max-request-bytes set the batch limits
+// (defaults 50 and 900; 0 turns a limit off). --emulator says the peer is the s7commplus
+// emulator, whose EXPLORE replies have no ExploreId before the objects.
+//
+// Areas and LIDs are decimal or 0x hex; a data block's area is 0x8A0E0000 plus its
+// number, I, Q and M are 80, 81 and 82. Codes print as 0x and upper-case hex.
+package main
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	s7 "github.com/gijzelaerr/s7commplus-go"
+)
+
+const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] HOST PORT " +
+	"(read DB START SIZE | write DB START HEX | browse | cpu-state | read-lids AREA LID... | " +
+	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
+	"write-lids-multi AREA:LID:LID=HEX...)"
+
+var errUsage = errors.New("usage")
+
+func main() {
+	code, err := run(os.Args[1:])
+	if errors.Is(err, errUsage) {
+		fmt.Fprintln(os.Stderr, usage)
+	} else if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+	}
+	os.Exit(code)
+}
+
+// takeOption removes "flag N" from args and returns N, or def when absent.
+func takeOption(args []string, flag string, def int) (int, []string, error) {
+	for i, a := range args {
+		if a != flag {
+			continue
+		}
+		if i+1 >= len(args) {
+			return 0, nil, errUsage
+		}
+		n, err := strconv.ParseUint(args[i+1], 10, 31)
+		if err != nil {
+			return 0, nil, errUsage
+		}
+		rest := append(append([]string(nil), args[:i]...), args[i+2:]...)
+		return int(n), rest, nil
+	}
+	return def, args, nil
+}
+
+func limit(n int) int {
+	if n == 0 {
+		return -1 // off
+	}
+	return n
+}
+
+func run(args []string) (int, error) {
+	emulator := false
+	var rest []string
+	for _, a := range args {
+		if a == "--emulator" {
+			emulator = true
+		} else {
+			rest = append(rest, a)
+		}
+	}
+	maxItems, rest, err := takeOption(rest, "--max-items", 50)
+	if err != nil {
+		return 2, err
+	}
+	maxBytes, rest, err := takeOption(rest, "--max-request-bytes", 900)
+	if err != nil {
+		return 2, err
+	}
+	if len(rest) > 0 && strings.HasPrefix(rest[0], "--") {
+		return 2, fmt.Errorf("%s is not supported yet", rest[0])
+	}
+	if len(rest) < 3 {
+		return 2, errUsage
+	}
+	port, err := strconv.ParseUint(rest[1], 10, 16)
+	if err != nil {
+		return 2, errUsage
+	}
+	cmd, err := parseCommand(rest[2:])
+	if err != nil {
+		return 2, err
+	}
+	opts := &s7.Options{Limits: s7.Limits{MaxItems: limit(maxItems), MaxRequestBytes: limit(maxBytes)}}
+	if emulator {
+		no := false
+		opts.ExploreHeader = &no
+	}
+	client, err := s7.DialHostPort(context.Background(), rest[0], int(port), opts)
+	if err != nil {
+		return 1, err
+	}
+	defer client.Close()
+	if err := cmd(client); err != nil {
+		return 1, err
+	}
+	return 0, nil
+}
+
+type command func(*s7.Client) error
+
+func parseNumber(text string, bits int) (uint64, error) {
+	if strings.HasPrefix(text, "0x") || strings.HasPrefix(text, "0X") {
+		return strconv.ParseUint(text[2:], 16, bits)
+	}
+	return strconv.ParseUint(text, 10, bits)
+}
+
+func parseDecimal(text string, bits int) (uint64, error) {
+	return strconv.ParseUint(text, 10, bits)
+}
+
+func parseHex(text string) ([]byte, error) {
+	if len(text)%2 != 0 {
+		return nil, errUsage
+	}
+	return hex.DecodeString(text)
+}
+
+// parseItem parses DB:START:REST.
+func parseItem(text string) (uint16, uint32, string, error) {
+	parts := strings.Split(text, ":")
+	if len(parts) != 3 {
+		return 0, 0, "", errUsage
+	}
+	db, err1 := parseDecimal(parts[0], 16)
+	start, err2 := parseDecimal(parts[1], 32)
+	if err1 != nil || err2 != nil {
+		return 0, 0, "", errUsage
+	}
+	return uint16(db), uint32(start), parts[2], nil
+}
+
+// parsePath parses AREA:LID:LID....
+func parsePath(text string) (s7.Address, error) {
+	parts := strings.Split(text, ":")
+	if len(parts) < 2 {
+		return s7.Address{}, errUsage
+	}
+	return parseLids(parts[0], parts[1:])
+}
+
+func parseLids(area string, lids []string) (s7.Address, error) {
+	a, err := parseNumber(area, 32)
+	if err != nil {
+		return s7.Address{}, errUsage
+	}
+	address := s7.Address{Area: uint32(a)}
+	for _, l := range lids {
+		lid, err := parseNumber(l, 32)
+		if err != nil {
+			return s7.Address{}, errUsage
+		}
+		address.LIDs = append(address.LIDs, uint32(lid))
+	}
+	return address, nil
+}
+
+func valueLine(v s7.Value) string {
+	return fmt.Sprintf("0x%02x %s", v.Datatype, hex.EncodeToString(v.Bytes()))
+}
+
+func errorLine(err error) string {
+	var rv *s7.ReturnValueError
+	if errors.As(err, &rv) {
+		return "error " + s7.ShowCode(rv.Code)
+	}
+	return "error " + err.Error()
+}
+
+func writtenLines(n int, err error) error {
+	refused := map[int]uint64{}
+	var we *s7.WriteError
+	if errors.As(err, &we) {
+		refused = we.Refused
+	} else if err != nil {
+		return err
+	}
+	for i := 0; i < n; i++ {
+		if code, ok := refused[i]; ok {
+			fmt.Println("error " + s7.ShowCode(code))
+		} else {
+			fmt.Println("ok")
+		}
+	}
+	return nil
+}
+
+func parseCommand(args []string) (command, error) {
+	if len(args) == 0 {
+		return nil, errUsage
+	}
+	name, args := args[0], args[1:]
+	switch {
+	case name == "read" && len(args) == 3:
+		db, err1 := parseDecimal(args[0], 16)
+		start, err2 := parseDecimal(args[1], 32)
+		size, err3 := parseDecimal(args[2], 32)
+		if err1 != nil || err2 != nil || err3 != nil {
+			return nil, errUsage
+		}
+		return func(c *s7.Client) error {
+			data, err := c.ReadDB(uint16(db), uint32(start), uint32(size))
+			if err != nil {
+				return err
+			}
+			fmt.Println(hex.EncodeToString(data))
+			return nil
+		}, nil
+	case name == "write" && len(args) == 3:
+		db, err1 := parseDecimal(args[0], 16)
+		start, err2 := parseDecimal(args[1], 32)
+		data, err3 := parseHex(args[2])
+		if err1 != nil || err2 != nil || err3 != nil {
+			return nil, errUsage
+		}
+		return func(c *s7.Client) error { return c.WriteDB(uint16(db), uint32(start), data) }, nil
+	case name == "browse" && len(args) == 0:
+		return func(c *s7.Client) error {
+			blocks, err := c.ListDataBlocks()
+			if err != nil {
+				return err
+			}
+			for _, b := range blocks {
+				fmt.Printf("%d %s\n", b.Number, b.Name)
+			}
+			return nil
+		}, nil
+	case name == "cpu-state" && len(args) == 0:
+		return func(c *s7.Client) error {
+			state, err := c.CPUState()
+			if err != nil {
+				return err
+			}
+			fmt.Println(state)
+			return nil
+		}, nil
+	case name == "read-lids" && len(args) >= 2:
+		address, err := parseLids(args[0], args[1:])
+		if err != nil {
+			return nil, err
+		}
+		return func(c *s7.Client) error {
+			v, err := c.Read(address)
+			if err != nil {
+				return err
+			}
+			fmt.Println(valueLine(v))
+			return nil
+		}, nil
+	case name == "read-multi" && len(args) > 0:
+		var addresses []s7.Address
+		for _, a := range args {
+			db, start, rest, err := parseItem(a)
+			if err != nil {
+				return nil, err
+			}
+			size, err := parseDecimal(rest, 32)
+			if err != nil {
+				return nil, errUsage
+			}
+			addresses = append(addresses, s7.DBAddress(db, start, uint32(size)))
+		}
+		return func(c *s7.Client) error {
+			results, err := c.ReadMulti(addresses)
+			if err != nil {
+				return err
+			}
+			for _, r := range results {
+				if r.Err != nil {
+					fmt.Println(errorLine(r.Err))
+				} else {
+					fmt.Println(hex.EncodeToString(r.Value.Bytes()))
+				}
+			}
+			return nil
+		}, nil
+	case name == "write-multi" && len(args) > 0:
+		var items []s7.WriteItem
+		for _, a := range args {
+			db, start, rest, err := parseItem(a)
+			if err != nil {
+				return nil, err
+			}
+			data, err := parseHex(rest)
+			if err != nil {
+				return nil, errUsage
+			}
+			items = append(items, s7.WriteItem{Address: s7.DBAddress(db, start, uint32(len(data))), Value: s7.BlobValue(data)})
+		}
+		return func(c *s7.Client) error { return writtenLines(len(items), c.WriteMulti(items)) }, nil
+	case name == "read-lids-multi" && len(args) > 0:
+		var addresses []s7.Address
+		for _, a := range args {
+			address, err := parsePath(a)
+			if err != nil {
+				return nil, err
+			}
+			addresses = append(addresses, address)
+		}
+		return func(c *s7.Client) error {
+			results, err := c.ReadMulti(addresses)
+			if err != nil {
+				return err
+			}
+			for _, r := range results {
+				if r.Err != nil {
+					fmt.Println(errorLine(r.Err))
+				} else {
+					fmt.Println(valueLine(r.Value))
+				}
+			}
+			return nil
+		}, nil
+	case name == "write-lids-multi" && len(args) > 0:
+		var items []s7.WriteItem
+		for _, a := range args {
+			path, hexText, ok := strings.Cut(a, "=")
+			if !ok || strings.Contains(hexText, "=") {
+				return nil, errUsage
+			}
+			address, err := parsePath(path)
+			if err != nil {
+				return nil, err
+			}
+			data, err := parseHex(hexText)
+			if err != nil {
+				return nil, errUsage
+			}
+			items = append(items, s7.WriteItem{Address: address, Value: s7.BlobValue(data)})
+		}
+		return func(c *s7.Client) error { return writtenLines(len(items), c.WriteMulti(items)) }, nil
+	}
+	return nil, errUsage
+}
