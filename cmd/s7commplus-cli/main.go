@@ -1,24 +1,46 @@
 // Command s7commplus-cli is a command-line S7CommPlus client with the commands and output
 // of lean-s7commplus's lean-s7commplus-cli, so that the same integration tests drive both:
 //
-//	s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] HOST PORT COMMAND...
+//	s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N]
+//	    [--sessionkey] [--test-key2 HEX] [--renew]
+//	    [--pin SHA256HEX | --insecure | --tls-ca PEM] [--tls-cert PEM --tls-key PEM]
+//	    [--password PW [--user NAME]] HOST PORT COMMAND...
 //
 //	read DB START SIZE                 the bytes as hex
 //	write DB START HEX
 //	browse                             "number name" per data block
 //	cpu-state                          RUN, STOP or UNKNOWN
+//	block-properties RID               one "field value" line per property sent
 //	read-lids AREA LID...              the datatype and the value's bytes
+//	type-of AREA                       the type-info id of an access area
+//	type-info                          every type object and its members
+//	symbols                            every tag of every data block
+//	read-tag BLOCK.TAG                 a tag's datatype and bytes
 //	read-multi DB:START:SIZE...        one line per range
 //	write-multi DB:START:HEX...        one line per item
 //	read-lids-multi AREA:LID:LID...    one line per variable
 //	write-lids-multi AREA:LID:LID=HEX...  one line per variable
+//	read-tags BLOCK.TAG...             one line per tag
 //
 // The multi-item commands print, per item in order, the bytes as hex (read-multi), the
 // datatype and bytes (read-lids-multi), ok (write-multi, write-lids-multi, which writes
 // each value as a BLOB), or "error 0xCODE" with the PLC's error for that item; they exit
 // 0 when some items fail. --max-items and --max-request-bytes set the batch limits
 // (defaults 50 and 900; 0 turns a limit off). --emulator says the peer is the s7commplus
-// emulator, whose EXPLORE replies have no ExploreId before the objects.
+// emulator, whose EXPLORE replies have no ExploreId before the objects and whose
+// SessionKey replies place their IntegrityIds differently from a controller's.
+//
+// A V1 SessionKey session starts whenever the PLC asks for one; --sessionkey is accepted
+// for lean-s7commplus-cli's command lines. --test-key2 HEX uses that key2 instead of a
+// random one, so the session key matches the one an emulator holds, and --password PW
+// legitimates the session. --renew renews the session key once after connecting.
+//
+// --pin, --insecure and --tls-ca run the session over TLS, as lean-s7commplus-tls-cli
+// does: --pin checks the SHA-256 fingerprint of the PLC certificate (colons allowed),
+// --insecure accepts any certificate and says so, --tls-ca verifies it against a CA (and
+// the host name). --tls-cert and --tls-key offer a client certificate. Over TLS,
+// --password legitimates the session in the exchange the firmware expects and --user
+// adds a user name to the new exchange.
 //
 // Areas and LIDs are decimal or 0x hex; a data block's area is 0x8A0E0000 plus its
 // number, I, Q and M are 80, 81 and 82. Codes print as 0x and upper-case hex.
@@ -26,18 +48,22 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	s7 "github.com/gijzelaerr/s7commplus-go"
 )
 
-const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] HOST PORT " +
-	"(read DB START SIZE | write DB START HEX | browse | cpu-state | read-lids AREA LID... | " +
+const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] [--sessionkey] [--test-key2 HEX] [--renew] " +
+	"[--pin SHA256HEX | --insecure | --tls-ca PEM] [--tls-cert PEM --tls-key PEM] [--password PW [--user NAME]] HOST PORT " +
+	"(read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
+	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
 	"write-lids-multi AREA:LID:LID=HEX...)"
 
@@ -97,8 +123,76 @@ func run(args []string) (int, error) {
 	if err != nil {
 		return 2, err
 	}
-	if len(rest) > 0 && strings.HasPrefix(rest[0], "--") {
-		return 2, fmt.Errorf("%s is not supported yet", rest[0])
+	opts := &s7.Options{Limits: s7.Limits{MaxItems: limit(maxItems), MaxRequestBytes: limit(maxBytes)}, Emulator: emulator}
+	var user, certFile, keyFile string
+	renew := false
+	hasPassword, hasUser := false, false
+	for len(rest) > 0 && strings.HasPrefix(rest[0], "--") {
+		switch {
+		case rest[0] == "--pin" && len(rest) > 1:
+			pin, err := parseHex(strings.ReplaceAll(rest[1], ":", ""))
+			if err != nil || len(pin) != 32 || opts.TLS {
+				return 2, errUsage
+			}
+			opts.TLS, opts.TLSCertFingerprint = true, pin
+			rest = rest[2:]
+		case rest[0] == "--insecure":
+			if opts.TLS {
+				return 2, errUsage
+			}
+			opts.TLS, opts.TLSInsecureSkipVerify = true, true
+			rest = rest[1:]
+		case rest[0] == "--tls-ca" && len(rest) > 1:
+			pem, err := os.ReadFile(rest[1])
+			if err != nil {
+				return 2, err
+			}
+			pool, err := s7.LoadCertPool(pem)
+			if err != nil || opts.TLS {
+				return 2, errUsage
+			}
+			opts.TLS, opts.TLSRootCAs = true, pool
+			rest = rest[2:]
+		case rest[0] == "--tls-cert" && len(rest) > 1:
+			certFile, rest = rest[1], rest[2:]
+		case rest[0] == "--tls-key" && len(rest) > 1:
+			keyFile, rest = rest[1], rest[2:]
+		case rest[0] == "--user" && len(rest) > 1 && !hasUser:
+			user, hasUser = rest[1], true
+			rest = rest[2:]
+		case rest[0] == "--renew":
+			renew = true
+			rest = rest[1:]
+		case rest[0] == "--sessionkey":
+			// SessionKey sessions start whenever the PLC asks for one.
+			rest = rest[1:]
+		case rest[0] == "--test-key2" && len(rest) > 1:
+			key2, err := parseHex(rest[1])
+			if err != nil || len(key2) != 24 {
+				return 2, errUsage
+			}
+			opts.TestKey2 = key2
+			rest = rest[2:]
+		case rest[0] == "--password" && len(rest) > 1 && !hasPassword:
+			opts.Password, hasPassword = rest[1], true
+			rest = rest[2:]
+		default:
+			return 2, fmt.Errorf("%s is not supported", rest[0])
+		}
+	}
+	if hasUser && !hasPassword {
+		return 2, errors.New("--user needs --password")
+	}
+	opts.Username = user
+	if (certFile == "") != (keyFile == "") || certFile != "" && !opts.TLS {
+		return 2, errUsage
+	}
+	if certFile != "" {
+		certificate, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			return 2, err
+		}
+		opts.TLSCertificates = []tls.Certificate{certificate}
 	}
 	if len(rest) < 3 {
 		return 2, errUsage
@@ -111,20 +205,109 @@ func run(args []string) (int, error) {
 	if err != nil {
 		return 2, err
 	}
-	opts := &s7.Options{Limits: s7.Limits{MaxItems: limit(maxItems), MaxRequestBytes: limit(maxBytes)}}
-	if emulator {
-		no := false
-		opts.ExploreHeader = &no
+	if opts.TLSInsecureSkipVerify {
+		fmt.Fprintln(os.Stderr, "warning: --insecure accepts any certificate")
+	}
+	// Over TLS the CLI legitimates after the session opens, to report it.
+	password := ""
+	if opts.TLS {
+		password, opts.Password, opts.Username = opts.Password, "", ""
 	}
 	client, err := s7.DialHostPort(context.Background(), rest[0], int(port), opts)
 	if err != nil {
 		return 1, err
 	}
 	defer client.Close()
+	if renew {
+		if err := client.RenewSessionKey(); err != nil {
+			return 1, err
+		}
+	}
+	if opts.TLS {
+		fmt.Fprintf(os.Stderr, "connected over %s\n", client.TLSVersion())
+		if password != "" {
+			if err := legitimate(client, password, user); err != nil {
+				return 1, err
+			}
+		}
+	}
 	if err := cmd(client); err != nil {
 		return 1, err
 	}
 	return 0, nil
+}
+
+// legitimate legitimates a TLS session after it opens and says what it did, as
+// lean-s7commplus-tls-cli does: the legacy exchange has no user name, so --user is then
+// left out with a warning.
+func legitimate(client *s7.Client, password, user string) error {
+	mode := client.LegitimationMode()
+	sendUser := user
+	if mode == s7.LegitimationLegacy {
+		sendUser = ""
+	}
+	report, err := client.Authenticate(password, sendUser)
+	if err != nil {
+		return err
+	}
+	if report == nil {
+		level, _ := client.ProtectionLevel()
+		fmt.Fprintf(os.Stderr, "not legitimated: the PLC grants full access (protection level %d)\n", level)
+		return nil
+	}
+	fmt.Fprintf(os.Stderr, "legitimated (%s), protection level %d -> %d\n", report.Mode, report.Before, report.After)
+	if report.Mode == s7.LegitimationLegacy && user != "" {
+		fmt.Fprintln(os.Stderr, "warning: the legacy legitimation has no user name; --user was not sent")
+	}
+	return nil
+}
+
+// textOf is UTF-8 text, or its bytes as hex when they are not UTF-8.
+func textOf(b []byte) string {
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	return hex.EncodeToString(b)
+}
+
+// blockPropertiesLines are one "field value" line per property the block sent, then its
+// type info and, for a data block without an IdentES document, its kind
+// (lean-s7commplus blockPropertiesLines).
+func blockPropertiesLines(p s7.BlockProperties) []string {
+	kind := p.BlockType()
+	if kind == "" {
+		kind = fmt.Sprintf("class %d", p.ClassID)
+	}
+	lines := []string{"type " + kind}
+	if p.Name != nil {
+		lines = append(lines, "name "+textOf(p.Name))
+	}
+	for _, f := range []struct {
+		field string
+		value *uint64
+	}{
+		{"number", p.Number}, {"language", p.Language}, {"load-memory", p.LoadMemory},
+		{"work-memory", p.WorkMemory}, {"code-modified", p.CodeModified},
+		{"interface-modified", p.InterfaceModified}, {"data-modified", p.DataModified},
+		{"last-loaded", p.LastLoaded},
+	} {
+		if f.value != nil {
+			lines = append(lines, fmt.Sprintf("%s %d", f.field, *f.value))
+		}
+	}
+	for _, t := range p.Title {
+		lines = append(lines, fmt.Sprintf("title %d %s", t.LCID, textOf(t.Text)))
+	}
+	for _, t := range p.Comment {
+		lines = append(lines, fmt.Sprintf("comment %d %s", t.LCID, textOf(t.Text)))
+	}
+	if p.TypeInfoRID != nil {
+		lines = append(lines, "type-info "+s7.ShowCode(uint64(*p.TypeInfoRID)))
+	}
+	if kind := p.DataBlockKind(); kind != "" {
+		lines = append(lines, "db-kind "+kind)
+	}
+	return lines
 }
 
 type command func(*s7.Client) error
@@ -276,6 +459,87 @@ func parseCommand(args []string) (command, error) {
 				return err
 			}
 			fmt.Println(valueLine(v))
+			return nil
+		}, nil
+	case name == "block-properties" && len(args) == 1:
+		rid, err := parseNumber(args[0], 32)
+		if err != nil {
+			return nil, errUsage
+		}
+		return func(c *s7.Client) error {
+			p, err := c.BlockProperties(uint32(rid))
+			if err != nil {
+				return err
+			}
+			for _, line := range blockPropertiesLines(p) {
+				fmt.Println(line)
+			}
+			return nil
+		}, nil
+	case name == "type-of" && len(args) == 1:
+		area, err := parseNumber(args[0], 32)
+		if err != nil {
+			return nil, errUsage
+		}
+		return func(c *s7.Client) error {
+			id, err := c.TypeInfoID(uint32(area))
+			if err != nil {
+				return err
+			}
+			fmt.Println(id)
+			return nil
+		}, nil
+	case name == "type-info" && len(args) == 0:
+		return func(c *s7.Client) error {
+			types, err := c.TypeInformation()
+			if err != nil {
+				return err
+			}
+			for _, t := range types {
+				fmt.Printf("type %d\n", t.RelationID)
+				for i, e := range t.Vartypes {
+					var name []byte
+					if i < len(t.Varnames) {
+						name = t.Varnames[i]
+					}
+					fmt.Printf("  %d %d %d %s\n", e.LID(), e.SoftDatatype(), e.Kind(), s7.NameText(name))
+				}
+			}
+			return nil
+		}, nil
+	case name == "symbols" && len(args) == 0:
+		return func(c *s7.Client) error {
+			symbols, err := c.Symbols()
+			if err != nil {
+				return err
+			}
+			for _, sym := range symbols {
+				fmt.Printf("%s %s %d\n", sym.Name, s7.AccessSequence(sym.Area, sym.LIDs), sym.SoftDatatype)
+			}
+			return nil
+		}, nil
+	case name == "read-tag" && len(args) == 1:
+		return func(c *s7.Client) error {
+			v, err := c.ReadTag(args[0])
+			if err != nil {
+				return err
+			}
+			fmt.Println(valueLine(v))
+			return nil
+		}, nil
+	case name == "read-tags" && len(args) > 0:
+		return func(c *s7.Client) error {
+			results, err := c.ReadTags(args)
+			if err != nil {
+				return err
+			}
+			for _, r := range results {
+				if r.Err != nil {
+					fmt.Println(errorLine(r.Err))
+				} else {
+					fmt.Println(valueLine(r.Value))
+				}
+			}
 			return nil
 		}, nil
 	case name == "read-multi" && len(args) > 0:

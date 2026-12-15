@@ -2,6 +2,9 @@ package s7commplus
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -10,6 +13,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf16"
+
+	"github.com/gijzelaerr/s7commplus-go/sessionkey"
 )
 
 // Options configure a Client. The zero value is usable: every zero field takes its
@@ -30,6 +35,35 @@ type Options struct {
 	// as a controller's do and the s7commplus emulator's do not. Nil detects it from the
 	// reply.
 	ExploreHeader *bool
+	// Password legitimates the session after its setup: a V1 SessionKey session with its
+	// password exchange, a TLS session with the legacy or the new exchange, whichever the
+	// firmware expects (Authenticate). Empty: none.
+	Password string
+	// Username is the user name of the new TLS legitimation (user management); the legacy
+	// exchange has no field for it.
+	Username string
+
+	// TLS runs the session inside TLS, after InitSSL (S7CommPlus V2 and V3 PLCs). The
+	// PLC certificate must be checked one way or another: TLSRootCAs, TLSCertFingerprint
+	// (SHA-256 of the certificate, the way to accept a self-signed PLC certificate), or
+	// both, or TLSInsecureSkipVerify, which accepts any certificate.
+	TLS                   bool
+	TLSRootCAs            *x509.CertPool
+	TLSCertFingerprint    []byte
+	TLSInsecureSkipVerify bool
+	// TLSCertificates are the client certificates offered to the PLC.
+	TLSCertificates []tls.Certificate
+	// Emulator says the peer is the s7commplus emulator, whose SessionKey replies place
+	// their IntegrityIds differently from a controller of the same key family
+	// (lean-s7commplus responseIntegrity) and whose EXPLORE replies have no ExploreId.
+	Emulator bool
+	// SessionKeyRenewal is how often a V1 SessionKey session of an S7-1200 or S7-1500
+	// renews its key; zero means DefaultSessionKeyRenewal, a negative value turns the
+	// renewal off (the PLC then ends the session when the key expires).
+	SessionKeyRenewal time.Duration
+	// TestKey2 replaces the random key2 of the SessionKey blob, so that the session key
+	// matches one an emulator was configured with. Never set it against a PLC.
+	TestKey2 []byte
 }
 
 func (o Options) withDefaults() Options {
@@ -44,6 +78,10 @@ func (o Options) withDefaults() Options {
 	}
 	if o.Limits == (Limits{}) {
 		o.Limits = DefaultLimits
+	}
+	if o.Emulator && o.ExploreHeader == nil {
+		no := false
+		o.ExploreHeader = &no
 	}
 	if o.Limits.MaxItems < 0 {
 		o.Limits.MaxItems = 0
@@ -72,6 +110,21 @@ type Client struct {
 	protectionLevel *uint32
 	notifications   [][]byte
 	closed          bool
+	lastHeader      ResponseHeader
+
+	tls             *tls.Conn
+	tlsState        tls.ConnectionState
+	peerFingerprint []byte
+	// omsSecret keys the new TLS legitimation; it rolls after each answer sent.
+	omsSecret []byte
+	// Legitimation is what the password legitimation of a TLS session did at Dial, if
+	// it ran.
+	legitimation *LegitimationReport
+
+	// peer is the address dialled, for remembering PLCs that refuse renewals.
+	peer       string
+	renewTimer *time.Timer
+	renewErr   error
 }
 
 // Dial connects to the PLC at address (host:port; the S7CommPlus port is 102) and sets
@@ -89,12 +142,25 @@ func Dial(ctx context.Context, address string, opts *Options) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{opts: o, conn: conn}
+	c := &Client{opts: o, conn: conn, peer: address}
 	c.stream = &pduStream{source: conn}
+	if o.TLS {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			host = address
+		}
+		if err := c.startTLS(host, deadline); err != nil {
+			c.closeTransport()
+			return nil, err
+		}
+	}
 	if err := c.setup(deadline); err != nil {
 		c.closeTransport()
 		return nil, err
 	}
+	c.mu.Lock()
+	c.scheduleRenewal()
+	c.mu.Unlock()
 	return c, nil
 }
 
@@ -103,11 +169,13 @@ func DialHostPort(ctx context.Context, host string, port int, opts *Options) (*C
 	return Dial(ctx, net.JoinHostPort(host, strconv.Itoa(port)), opts)
 }
 
-// setup runs CreateObject, the SessionSetup that echoes the ServerSessionVersion, and
-// reads the protection level, as s7commplus S7CommPlusConnection.connect does without TLS.
+// setup runs CreateObject, the SessionSetup that echoes the ServerSessionVersion (with
+// the SecurityKey of a V1 SessionKey session when the PLC asks for one), the SessionKey
+// activation and password legitimation, and reads the protection level, as s7commplus
+// S7CommPlusConnection.connect does without TLS.
 func (c *Client) setup(deadline time.Time) error {
 	p := c.s.encodeCreateObject()
-	if err := c.conn.send(p.frame); err != nil {
+	if err := c.sendFrame(p.frame); err != nil {
 		return err
 	}
 	version, payload, err := c.awaitReply(p, deadline)
@@ -117,11 +185,32 @@ func (c *Client) setup(deadline time.Time) error {
 	if err := c.s.applyCreateObjectReply(version, payload); err != nil {
 		return err
 	}
-	if c.s.version >= VersionV2 {
-		return connectionError("PLC reports S7CommPlus V%d, which needs TLS; TLS sessions are not supported yet", c.s.version)
+	if c.s.tls {
+		// Data requests over TLS are V2 frames, whatever the CreateObject reply's version.
+		c.s.version = VersionV2
+	} else if c.s.version >= VersionV2 {
+		return connectionError("PLC reports S7CommPlus V%d, which needs TLS: connect with Options.TLS", c.s.version)
 	}
-	setup := c.s.encodeSessionSetup(nil)
-	if err := c.conn.send(setup.frame); err != nil {
+	var securityKey, sessionKey []byte
+	if !c.s.tls && c.s.challenge != nil && c.s.fingerprint != "" {
+		publicKey, family, err := sessionkey.PublicKey(c.s.fingerprint)
+		if err != nil {
+			return errNoSessionKey(err.Error())
+		}
+		var blob []byte
+		if c.opts.TestKey2 != nil {
+			blob, sessionKey, err = sessionkey.AuthenticateWithKey2(c.s.challenge, publicKey, family, c.opts.TestKey2, rand.Reader)
+		} else {
+			blob, sessionKey, err = sessionkey.Authenticate(c.s.challenge, publicKey, family, rand.Reader)
+		}
+		if err != nil {
+			return errNoSessionKey(err.Error())
+		}
+		securityKey = encodeSecurityKey(publicKey, family, blob, sessionKey)
+		c.s.family, c.s.publicKey = family, publicKey
+	}
+	setup := c.s.encodeSessionSetup(securityKey)
+	if err := c.sendFrame(setup.frame); err != nil {
 		return err
 	}
 	_, reply, err := c.awaitReply(setup, deadline)
@@ -133,18 +222,116 @@ func (c *Client) setup(deadline time.Time) error {
 		return err
 	}
 	if rv != 0 {
-		return fmt.Errorf("%w: S7CommPlus session setup was rejected by the PLC (return value %s)", ErrConnection, ShowCode(rv))
+		what := "S7CommPlus session setup"
+		if sessionKey != nil {
+			what = "SessionKey setup"
+		}
+		return fmt.Errorf("%w: %s was rejected by the PLC (return value %s)", ErrConnection, what, ShowCode(rv))
 	}
-	// A PLC that does not report a protection level is still usable.
-	levelPayload := buildGetVarSubstreamedPayload(c.s.id, IDEffectiveProtectionLevel, c.s.fixedQualifier())
-	reply, err = c.exchangeLocked(FunctionGetVarSubstreamed, levelPayload, 4, c.opts.RequestTimeout)
-	if err != nil {
+	if sessionKey != nil {
+		c.s.sessionKey = sessionKey
+		c.s.withIntegrity = true
+		if err := c.activateAndLegitimate(); err != nil {
+			return err
+		}
+	}
+	if c.s.tls {
+		// V2 IntegrityIds, both counters from 0.
+		c.s.withIntegrity = true
+		c.s.integrityRead, c.s.integrityWrite = 0, 0
+	}
+	if err := c.readProtectionLevel(); err != nil {
 		return err
 	}
-	if level, err := DecodeProtectionLevel(reply); err == nil {
+	if c.s.tls && c.opts.Password != "" {
+		report, err := c.authenticateLocked(c.opts.Password, c.opts.Username)
+		if err != nil {
+			return err
+		}
+		c.legitimation = report
+	}
+	return nil
+}
+
+// readProtectionLevel reads the session's effective protection level. A PLC that does
+// not report one is still usable: the level is then unknown.
+func (c *Client) readProtectionLevel() error {
+	c.protectionLevel = nil
+	levelPayload := buildGetVarSubstreamedPayload(c.s.id, IDEffectiveProtectionLevel, c.s.fixedQualifier())
+	r, err := c.exchangeLocked(FunctionGetVarSubstreamed, levelPayload, 4, c.opts.RequestTimeout)
+	if err != nil {
+		if errors.Is(err, ErrPLC) {
+			return nil
+		}
+		return err
+	}
+	if level, err := DecodeProtectionLevel(r.body); err == nil {
 		c.protectionLevel = &level
 	}
 	return nil
+}
+
+// sessionPreLegitimized is the CreateObject result of a session that needs no password.
+const sessionPreLegitimized = 17
+
+// activateAndLegitimate runs the steps after an accepted SessionKey setup: the
+// address-323 activation (not on an S7-1200, which resets the next CreateObject after it),
+// the password legitimation when there is a password and the session is not already
+// legitimized, and the S7-1200's IntegrityId skip (s7commplus
+// _skip_integrity_ids_after_legitimation).
+func (c *Client) activateAndLegitimate() error {
+	family := c.s.family
+	if family != sessionkey.FamilyS71200 {
+		sequence := c.s.sequence
+		r, err := c.exchangeLocked(FunctionSetVariable, buildActivationPayload(c.s.id, sequence), 3, c.opts.RequestTimeout)
+		if err != nil && !errors.Is(err, errGenericErrorReply) {
+			return err
+		}
+		if err == nil && r.header.Function != FunctionError && family == sessionkey.FamilyS71500 {
+			// The PLC expects the next write IntegrityId to follow the activation's key
+			// qualifier, its sequence number (TIA Portal activates with 4, writes with 5).
+			c.s.integrityWrite = uint32(sequence) + 1
+		}
+	}
+	legitimated := c.opts.Password != "" && int16(uint16(c.s.createReturnValue)) != sessionPreLegitimized
+	if legitimated {
+		payload, tail := buildChallengeReadPayload(family, c.s.id, c.s.sequence)
+		r, err := c.exchangeLocked(FunctionGetVarSubstreamed, payload, tail, c.opts.RequestTimeout)
+		if err != nil {
+			return err
+		}
+		challenge, err := DecodeLegitimationChallenge(r.body)
+		if err != nil {
+			return fmt.Errorf("legitimation challenge: %w", err)
+		}
+		if len(challenge) != 20 {
+			return protocolError("legitimation challenge has %d bytes, not 20", len(challenge))
+		}
+		blob, err := sessionkey.SolveLegitimation(challenge, c.s.publicKey, family, c.s.sessionKey, c.opts.Password, rand.Reader)
+		if err != nil {
+			return err
+		}
+		r, err = c.exchangeLocked(FunctionSetVarSubstreamed, buildLegitimationPayload(c.s.id, blob), 4, c.opts.RequestTimeout)
+		if err != nil {
+			return err
+		}
+		if err := checkLegitimationReply(r.body, r.raw); err != nil {
+			return err
+		}
+	}
+	if family == sessionkey.FamilyS71200 {
+		c.s.integrityRead++
+		if !legitimated {
+			c.s.integrityWrite++
+		}
+	}
+	return nil
+}
+
+// awaitReplyHeader is awaitReply with the reply's header.
+func (c *Client) awaitReplyHeader(p pending, deadline time.Time) (ResponseHeader, []byte, error) {
+	_, payload, err := c.awaitReply(p, deadline)
+	return c.lastHeader, payload, err
 }
 
 // awaitReply waits for the reply to p and returns its frame version and payload:
@@ -153,7 +340,7 @@ func (c *Client) setup(deadline time.Time) error {
 func (c *Client) awaitReply(p pending, deadline time.Time) (byte, []byte, error) {
 	events, stale := 0, 0
 	for {
-		version, message, err := c.stream.next(deadline, c.fragment)
+		version, message, err := c.stream.next(deadline, c.fragments())
 		if err != nil {
 			return 0, nil, err
 		}
@@ -185,51 +372,88 @@ func (c *Client) awaitReply(p pending, deadline time.Time) (byte, []byte, error)
 				return 0, nil, protocolError("unexpected opcode 0x%02X while waiting for a reply", message[0])
 			}
 		}
-		_, payload, err := c.s.checkReply(p, message)
+		h, payload, err := c.s.checkReply(p, message)
 		if err != nil {
 			return 0, nil, err
 		}
+		c.lastHeader = h
 		return version, payload, nil
 	}
 }
 
-// fragment unwraps one fragment: a V3 frame of a session without a SessionKey still
-// starts with the integrity envelope, which nothing verifies.
-func (c *Client) fragment(version byte, data []byte) ([]byte, error) {
+// fragments returns the function that unwraps the fragments of one reply: a SessionKey
+// session's are V3 frames whose HMACs are checked; a V3 frame of a session without a
+// SessionKey still starts with the integrity envelope, which nothing verifies.
+func (c *Client) fragments() func(version byte, data []byte) ([]byte, error) {
 	if c.s.sessionKey != nil {
-		return nil, integrityError("SessionKey sessions are not supported yet")
-	}
-	if version == VersionV3 && len(data) > 0 {
-		n := int(data[0])
-		if len(data) <= 1+n {
-			return nil, protocolError("truncated S7CommPlus V3 integrity envelope")
+		verifier := newFragmentVerifier(c.s.sessionKey)
+		return func(version byte, data []byte) ([]byte, error) {
+			if version != VersionV3 {
+				return nil, integrityError("SessionKey reply used unauthenticated frame version V%d", version)
+			}
+			return verifier.verify(data)
 		}
-		return data[1+n:], nil
 	}
-	return data, nil
+	return func(version byte, data []byte) ([]byte, error) {
+		if version == VersionV3 && len(data) > 0 {
+			n := int(data[0])
+			if len(data) <= 1+n {
+				return nil, protocolError("truncated S7CommPlus V3 integrity envelope")
+			}
+			return data[1+n:], nil
+		}
+		return data, nil
+	}
 }
 
-// exchangeLocked sends one request and returns its reply's payload. A failure other
-// than a PLC error closes the session.
-func (c *Client) exchangeLocked(function uint16, payload []byte, tail int, timeout time.Duration) ([]byte, error) {
+// reply is a checked reply: its header, its body without the IntegrityId, its payload as
+// received, and where its IntegrityId was.
+type reply struct {
+	header    ResponseHeader
+	body, raw []byte
+	integrity replyIntegrity
+}
+
+// errGenericErrorReply is a request answered with the generic error function.
+var errGenericErrorReply = errorf(ErrPLC, "PLC answered with the generic error function")
+
+// exchangeLocked sends one request and returns its checked reply. A failure other than
+// a PLC error closes the session.
+func (c *Client) exchangeLocked(function uint16, payload []byte, tail int, timeout time.Duration) (reply, error) {
 	if c.closed || c.conn == nil {
-		return nil, connectionError("not connected")
+		return reply{}, connectionError("not connected")
 	}
 	p := c.s.encodeRequest(function, payload, tail)
-	if err := c.conn.send(p.frame); err != nil {
+	if err := c.sendFrame(p.frame); err != nil {
 		c.closeTransport()
-		return nil, err
+		return reply{}, err
 	}
 	c.s.requestSent(p)
-	_, reply, err := c.awaitReply(p, time.Now().Add(timeout))
+	h, raw, err := c.awaitReplyHeader(p, time.Now().Add(timeout))
 	if err != nil {
 		c.closeTransport()
-		return nil, err
+		return reply{}, err
 	}
-	return reply, nil
+	r := reply{header: h, body: raw, raw: raw}
+	if h.Function == FunctionError {
+		return r, errGenericErrorReply
+	}
+	if c.s.usesIntegrityID() {
+		var fill int
+		if c.s.sessionKey != nil {
+			r.integrity, fill = responseIntegrity(c.opts.Emulator, c.s.family, function)
+		} else {
+			r.integrity, fill = tlsResponseIntegrity(function)
+		}
+		if r.body, err = stripIntegrity(r.integrity, fill, raw); err != nil {
+			c.closeTransport()
+			return reply{}, err
+		}
+	}
+	return r, nil
 }
 
-func (c *Client) exchange(function uint16, payload []byte, tail int) ([]byte, error) {
+func (c *Client) exchange(function uint16, payload []byte, tail int) (reply, error) {
 	timeout := c.opts.RequestTimeout
 	if function == FunctionExplore {
 		timeout = c.opts.ExploreTimeout
@@ -238,6 +462,11 @@ func (c *Client) exchange(function uint16, payload []byte, tail int) ([]byte, er
 }
 
 func (c *Client) closeTransport() {
+	if c.renewTimer != nil {
+		c.renewTimer.Stop()
+		c.renewTimer = nil
+	}
+	c.tls = nil
 	if c.conn != nil {
 		_ = c.conn.close()
 		c.conn = nil
@@ -254,7 +483,7 @@ func (c *Client) Close() error {
 		return nil
 	}
 	_ = c.conn.conn.SetWriteDeadline(time.Now().Add(time.Second))
-	_ = c.conn.send(c.s.encodeDeleteSession())
+	_ = c.sendFrame(c.s.encodeDeleteSession())
 	c.closeTransport()
 	return nil
 }
@@ -308,11 +537,11 @@ func (c *Client) ReadMulti(addresses []Address) ([]ItemResult, error) {
 	}
 	out := make([]ItemResult, 0, len(addresses))
 	for i, r := range ranges {
-		reply, err := c.exchange(FunctionGetMultiVariables, payloads[i], 4)
+		rep, err := c.exchange(FunctionGetMultiVariables, payloads[i], 4)
 		if err != nil {
 			return nil, err
 		}
-		decoded, err := decodeReadReply(reply)
+		decoded, err := decodeReadReply(rep.body)
 		if err != nil {
 			c.closeTransport()
 			return nil, fmt.Errorf("read reply: %w", err)
@@ -389,11 +618,11 @@ func (c *Client) WriteMulti(items []WriteItem) error {
 	}
 	refused := map[int]uint64{}
 	for i, r := range ranges {
-		reply, err := c.exchange(FunctionSetMultiVariables, payloads[i], 4)
+		rep, err := c.exchange(FunctionSetMultiVariables, payloads[i], 4)
 		if err != nil {
 			return err
 		}
-		errs, err := decodeWriteReply(reply, r[1]-r[0], "SetMultiVariables")
+		errs, err := decodeWriteReply(rep.body, r[1]-r[0], rep.integrity == integrityAfterBody)
 		if err != nil {
 			c.closeTransport()
 			return fmt.Errorf("write reply: %w", err)
@@ -436,11 +665,11 @@ func (c *Client) WriteArea(area, start uint32, data []byte) error {
 func (c *Client) Explore(object uint32, attributes []uint32) ([]Item, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	reply, err := c.exchange(FunctionExplore, buildExplorePayload(object, attributes), 5)
+	r, err := c.exchange(FunctionExplore, buildExplorePayload(object, attributes), 5)
 	if err != nil {
 		return nil, err
 	}
-	return exploreItems(reply, c.opts.ExploreHeader, c.s.sessionKey != nil)
+	return exploreItems(r.body, c.opts.ExploreHeader, c.s.usesIntegrityID())
 }
 
 // exploreItems decodes the trees of an EXPLORE reply. A controller follows the return
