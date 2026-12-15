@@ -107,7 +107,12 @@ func cpuStateOf(items []Item) CPUState {
 }
 
 // CPUState reads the CPU's operating state, by EXPLORE of theCPUexecUnit.
-func (c *Client) CPUState() (CPUState, error) {
+func (c *Client) CPUState() (state CPUState, err error) {
+	err = c.autoRetry(func() error { state, err = c.cpuState(); return err })
+	return state, err
+}
+
+func (c *Client) cpuState() (CPUState, error) {
 	items, err := c.Explore(IDNativeTheCPUExecUnit, nil)
 	if err != nil {
 		return CPUUnknown, err

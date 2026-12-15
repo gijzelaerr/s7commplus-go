@@ -230,7 +230,42 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
         expect(mine.stdout.strip() == "01020304", f"Go client reads the Python client's write: {mine.stdout!r}")
         expect(python_multi == go_multi, f"Python db_read_multi agrees with read-multi: {python_multi!r}")
         subscription_checks(port, sessionkey)
+        device = cli(port, "device-info")
+        python_client = Client()
+        python_client.connect("127.0.0.1", port=port, password=PASSWORD if sessionkey else None)
+        try:
+            info = python_client.device_info
+        finally:
+            python_client.disconnect()
+        if info is None:
+            expect(
+                device.returncode == 1 and "no device string" in device.stderr,
+                "device-info: like the Python client, no device string from this emulator",
+            )
+        else:
+            expect(
+                device.stdout.splitlines() == [info.order_number, info.firmware, info.name or "", info.family or ""],
+                f"device-info agrees with the Python client: {device.stdout.splitlines()!r}",
+            )
+        if not sessionkey:
+            api = subprocess.run(
+                ["go", "test", "-count=1", "-v", "-run", "TestEmulator", "."],
+                cwd=ROOT,
+                env={**os.environ, "S7COMMPLUS_EMULATOR": f"127.0.0.1:{port}"},
+                capture_output=True,
+                text=True,
+                timeout=300,
+                check=False,
+            )
+            expect(
+                api.returncode == 0
+                and "--- PASS: TestEmulatorReconnect" in api.stdout
+                and "--- PASS: TestEmulatorAutoReconnect" in api.stdout,
+                f"Reconnect, Resubscribe and auto-reconnect against the emulator: {api.stdout[-800:]}{api.stderr[-500:]}",
+            )
         device_checks(port, sessionkey)
+        if not sessionkey:
+            program_checks(port)
         alarms = cli(port, "alarms")
         expect(alarms.returncode == 0 and alarms.stdout == "", f"alarms: the emulator has no active alarms: {alarms.stderr!r}")
         refused = cli(port, "subscribe-alarms", "1")
@@ -244,8 +279,67 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
         emulator.wait(timeout=30)
 
 
+def program_checks(port: int) -> None:
+    """program-objects and explore-xml, compared with the Python client."""
+    import s7commplus.zlib_dicts
+
+    client = Client()
+    client.connect("127.0.0.1", port=port)
+    try:
+        python_objects = client.program_objects()
+        python_xml = client.explore_xml(0x8A0E0001)
+        python_comments = client.get_comments()
+    finally:
+        client.disconnect()
+    objects = cli(port, "program-objects")
+    expected = [f"{o.rid:08x} {o.class_id} {'-' if o.number is None else o.number} {o.name}".rstrip() for o in python_objects]
+    expect(
+        objects.returncode == 0 and [line.rstrip() for line in objects.stdout.splitlines()] == expected and expected,
+        f"program-objects agrees with the Python client: {objects.stdout!r} {objects.stderr!r} vs {expected!r}",
+    )
+    dicts = str(Path(s7commplus.zlib_dicts.__file__).parent)
+    xml = cli(port, "explore-xml", dicts, "0x8A0E0001")
+    expect(
+        python_xml is not None and xml.returncode == 0 and xml.stdout == python_xml,
+        f"explore-xml of DB1 agrees with the Python client: {xml.stdout[:200]!r} {xml.stderr!r} vs {(python_xml or '')[:200]!r}",
+    )
+    comments = cli(port, "comments", dicts)
+    expect(
+        comments.returncode == 0
+        and comments.stdout.splitlines() == [f"{name} {json.dumps(text)}" for name, text in python_comments.items()],
+        f"comments agree with the Python client: {comments.stdout!r} {comments.stderr!r} vs {dict(python_comments)!r}",
+    )
+    none = cli(port, "explore-xml", str(Path(tempfile.mkdtemp())), "0x8A0E0001")
+    expect(
+        none.returncode == 1 and "no zlib stream" in none.stderr,
+        f"explore-xml without the dictionaries finds no stream: {none.stderr.strip()!r}",
+    )
+
+
+def session_info_checks(port: int, sessionkey: bool) -> None:
+    """secured, roles, OMS version and SessionKey fingerprint, compared with the Python client."""
+    client = Client()
+    client.connect("127.0.0.1", port=port, password=PASSWORD if sessionkey else None)
+    try:
+        oms = client.session_oms_version
+        expected = [
+            f"secured {'true' if client.secured_session else 'false'}",
+            f"roles {'-' if client.server_session_roles is None else client.server_session_roles}",
+            "oms -" if oms is None else f"oms {oms[0]} {'-' if oms[1] is None else oms[1]}",
+            f"session-key {client.session_key_fingerprint or '-'}",
+        ]
+    finally:
+        client.disconnect()
+    info = cli(port, "session-info")
+    expect(
+        info.returncode == 0 and info.stdout.splitlines() == expected,
+        f"session-info agrees with the Python client: {info.stdout!r} {info.stderr!r} vs {expected!r}",
+    )
+
+
 def device_checks(port: int, sessionkey: bool) -> None:
     """Identification, the PLC clock and RUN/STOP, compared with the Python client."""
+    session_info_checks(port, sessionkey)
     ident = cli(port, "identification")
     fields = dict(line.split(" ", 1) for line in ident.stdout.splitlines())
     client = Client()

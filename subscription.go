@@ -73,6 +73,9 @@ type SubscribeOptions struct {
 }
 
 type subscriptionState struct {
+	// items and options recreate the subscription after a reconnect (Resubscribe).
+	items           []SubscriptionItem
+	options         SubscribeOptions
 	changeCounter   byte
 	creditLimit     int
 	creditStep      int
@@ -166,6 +169,13 @@ func (c *Client) Subscribe(items []SubscriptionItem, opts *SubscribeOptions) (ui
 	if opts != nil {
 		o = *opts
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.subscribeLocked(items, o)
+}
+
+func (c *Client) subscribeLocked(items []SubscriptionItem, o SubscribeOptions) (uint32, error) {
+	requested := o
 	if o.Cycle <= 0 {
 		o.Cycle = 100 * time.Millisecond
 	}
@@ -182,8 +192,6 @@ func (c *Client) Subscribe(items []SubscriptionItem, opts *SubscribeOptions) (ui
 	if cycle > 0xffffffff {
 		return 0, errors.New("s7commplus: the subscription cycle is too long")
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.s.subscriptionID == 0 {
 		return 0, fmt.Errorf("%w: PLC did not provide a subscription container object", ErrProtocol)
 	}
@@ -217,6 +225,7 @@ func (c *Client) Subscribe(items []SubscriptionItem, opts *SubscribeOptions) (ui
 		step = 0
 	}
 	c.subscriptions[ids[0]] = &subscriptionState{
+		items: append([]SubscriptionItem(nil), items...), options: requested,
 		changeCounter: c.subscriptionCounter, creditLimit: o.CreditLimit, creditStep: step, nextCreditLimit: o.CreditLimit,
 	}
 	c.subscriptionCounter = c.subscriptionCounter%0xff + 1
@@ -352,4 +361,35 @@ func (c *Client) awaitNotification(deadline time.Time) error {
 		c.notifications = append(c.notifications, message)
 	}
 	return nil
+}
+
+// Resubscribe recreates the data subscriptions that were live when the session was
+// lost, after Reconnect, and returns their new ids by their old ones. Notifications
+// from the gap are not replayed. A subscription that fails to come back stays pending
+// for the next call; its error is returned after the others were tried.
+func (c *Client) Resubscribe() (map[uint32]uint32, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	renewed := map[uint32]uint32{}
+	var firstErr error
+	var still []pendingSubscription
+	for _, p := range c.pendingRestore {
+		id, err := c.subscribeLocked(p.state.items, p.state.options)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("subscription 0x%X: %w", p.oldID, err)
+			}
+			still = append(still, p)
+			continue
+		}
+		renewed[p.oldID] = id
+	}
+	c.pendingRestore = still
+	return renewed, firstErr
+}
+
+// pendingSubscription is a data subscription of a lost session, kept for Resubscribe.
+type pendingSubscription struct {
+	oldID uint32
+	state *subscriptionState
 }

@@ -18,7 +18,23 @@ credit replenishment, and alarms can be read (`ReadAlarms`) or subscribed to
 (`SubscribeAlarms`, `ReceiveAlarms`), with their texts and associated values decoded as
 s7commplus does. `ReadIdentification` reads the CPU's I&M records and module name,
 `PLCTime` and `SetPLCTime` its clock, and `SetOperatingState` switches it between RUN and
-STOP. Nothing has been run against a real controller, and the emulator does not
+STOP. `ReadValue` and `WriteValue` read and write tags, structs and arrays by name as Go
+values (bool, int64, uint64, float32/64, string, time.Time, time.Duration, maps and slices),
+with the conversions s7commplus's `values` module makes. `Reconnect` sets up a new session
+with the same options and `Resubscribe` brings back the data subscriptions of the old one;
+`DeviceInfo` names the CPU from its device string. `ProgramObjects` lists every block and
+UDT of the program, and `ExploreXML` decompresses the XML metadata of an EXPLORE reply.
+Controllers compress that XML against Siemens preset dictionaries, which this module does
+not ship (the known ones come from thomas-v2/S7CommPlusDriver under the LGPL-3.0): load
+them with `LoadZlibDictionaries`, for example from the `zlib_dicts` directory of the
+s7commplus Python package. With them, `GetComments` resolves the comments typed in TIA Portal
+onto the names the tag browse gives, as s7commplus `get_comments` does (`ParseBlockInterface`
+and `CommentCollector` are the I/O-free parts). `SecuredSession`, `ServerSessionRoles`,
+`SessionOMSVersion` and `SessionKeyFingerprint` report what the PLC said about the session.
+With `Options.AutoReconnect`, a read that finds the connection dropped reconnects once and
+runs again; writes are never replayed, and a session with subscriptions is not rebuilt
+behind the caller's back.
+Nothing has been run against a real controller, and the emulator does not
 serve alarms: alarm decoding is checked against the Python client's on built messages. Do not connect this to production equipment: test
 only against an isolated, non-safety-critical controller.
 

@@ -26,6 +26,7 @@ import datetime
 import hashlib
 import hmac
 import ipaddress
+import json
 import os
 import re
 import struct
@@ -444,6 +445,25 @@ def symbolic(check: list[str], port: int, server: S7CommPlusServer) -> None:
         "an item too large for --max-request-bytes is refused",
         too_large,
     )
+    bools = cli(check, port, "read-value", "DB41.aBool", options=("--emulator",))
+    expected = [bool(RAW[i // 8] >> (i % 8) & 1) for i in range(10)]
+    expect(bools.returncode == 0 and json.loads(bools.stdout) == expected, "read-value DB41.aBool gives a list of bools", bools)
+    after = cli(check, port, "read-value", "DB41.aAfter2d", options=("--emulator",))
+    expect(after.returncode == 0 and json.loads(after.stdout) == 0x7777, "read-value DB41.aAfter2d gives an int", after)
+    flipped = [not value for value in expected]
+    written = cli(check, port, "write-value", "DB41.aBool", json.dumps(flipped), options=("--emulator",))
+    back = cli(check, port, "read-value", "DB41.aBool", options=("--emulator",))
+    expect(
+        written.returncode == 0 and json.loads(back.stdout) == flipped,
+        "write-value DB41.aBool writes every element",
+        written,
+    )
+    partial = cli(check, port, "write-value", "DB41.aBool", "[true]", options=("--emulator",))
+    expect(partial.returncode == 1 and "has 10 elements, got 1" in partial.stderr, "write-value needs every element", partial)
+    wrong = cli(check, port, "write-value", "DB41.aAfter2d", '"x"', options=("--emulator",))
+    expect(wrong.returncode == 1 and "takes an integer" in wrong.stderr, "write-value refuses a string for an Int", wrong)
+    assert db is not None
+    db.data[RAW_OFFSET : RAW_OFFSET + 2] = RAW[:2]
     unknown = cli(check, port, "read-tag", "DB41.nothing", options=("--emulator",))
     expect(unknown.returncode == 1, "read-tag of an unknown name fails", unknown)
 

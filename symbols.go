@@ -345,6 +345,26 @@ type Leaf struct {
 	Name         string
 	LIDs         []uint32
 	SoftDatatype byte
+	// StringLength is the declared length of a STRING or WSTRING (0: unknown).
+	StringLength int
+}
+
+// stringLength is the declared length a member's offset info gives (s7commplus
+// OffsetInfo.unspecified1): the struct-member String form (2) sends its two u16 fields
+// swapped, and the plain form (1, 8) has none.
+func stringLength(e VartypeElement) int {
+	info := e.OffsetInfo
+	at := 0
+	switch e.Kind() {
+	case 1, 8:
+		return 0
+	case 2:
+		at = 2
+	}
+	if at+2 > len(info) {
+		return 0
+	}
+	return int(binary.LittleEndian.Uint16(info[at:]))
 }
 
 // elementLabel is the label of an array element: the indices, last dimension first.
@@ -395,18 +415,18 @@ func leavesOf(types []TypeObject, fuel int, typeID uint32, prefix string, lidPre
 			if _, ok := findType(types, next); ok {
 				return leavesOf(types, fuel-1, next, name, lids)
 			}
-			return []Leaf{{name, lids, e.SoftDatatype()}}
+			return []Leaf{{name, lids, e.SoftDatatype(), stringLength(e)}}
 		}
 		sh := shapeOf(e)
 		switch sh.kind {
 		case shapeScalar, shapeUnsupported:
-			out = append(out, Leaf{path, lids, e.SoftDatatype()})
+			out = append(out, Leaf{path, lids, e.SoftDatatype(), stringLength(e)})
 		case shapeStruct:
 			out = append(out, into(sh.typeID, path, lids)...)
 		case shapeArray:
 			places := allPositions(sh.dimensions, sh.total)
 			if len(places) == 0 {
-				out = append(out, Leaf{path, lids, e.SoftDatatype()})
+				out = append(out, Leaf{path, lids, e.SoftDatatype(), stringLength(e)})
 				continue
 			}
 			padded := len(sh.dimensions) > 1 && isBoolType(e.SoftDatatype())
@@ -414,7 +434,7 @@ func leavesOf(types []TypeObject, fuel int, typeID uint32, prefix string, lidPre
 				label := path + elementLabel(sh.dimensions, place)
 				id := uint32(accessID(padded, sh.dimensions, place))
 				if sh.elementType == nil {
-					out = append(out, Leaf{label, with(lids, id), e.SoftDatatype()})
+					out = append(out, Leaf{label, with(lids, id), e.SoftDatatype(), stringLength(e)})
 				} else {
 					out = append(out, into(*sh.elementType, label, with(lids, id, 1))...)
 				}

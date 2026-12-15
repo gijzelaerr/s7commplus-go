@@ -51,6 +51,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -68,7 +69,7 @@ const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request
 	"(read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
 	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
-	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run)"
+	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run | read-value NAME | write-value NAME JSON | device-info | program-objects | explore-xml DICTDIR RID [ATTR...] | comments DICTDIR | session-info)"
 
 var errUsage = errors.New("usage")
 
@@ -514,6 +515,121 @@ func parseCommand(args []string) (command, error) {
 			}
 			return c.Unsubscribe(id)
 		}, nil
+	case name == "program-objects" && len(args) == 0:
+		return func(c *s7.Client) error {
+			objects, err := c.ProgramObjects()
+			if err != nil {
+				return err
+			}
+			for _, o := range objects {
+				number := "-"
+				if n, ok := o.Number(); ok {
+					number = strconv.FormatUint(uint64(n), 10)
+				}
+				fmt.Printf("%08x %d %s %s\n", o.RelationID, o.ClassID, number, o.Name)
+			}
+			return nil
+		}, nil
+	case name == "explore-xml" && len(args) >= 2:
+		rid, err := parseNumber(args[1], 32)
+		if err != nil {
+			return nil, errUsage
+		}
+		var attributes []uint32
+		for _, a := range args[2:] {
+			n, err := parseNumber(a, 32)
+			if err != nil {
+				return nil, errUsage
+			}
+			attributes = append(attributes, uint32(n))
+		}
+		return func(c *s7.Client) error {
+			dicts, err := s7.LoadZlibDictionaries(args[0])
+			if err != nil {
+				return err
+			}
+			xml, ok, err := c.ExploreXML(uint32(rid), attributes, dicts)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return errors.New("no zlib stream in the reply")
+			}
+			fmt.Print(xml)
+			return nil
+		}, nil
+	case name == "comments" && len(args) == 1:
+		return func(c *s7.Client) error {
+			dicts, err := s7.LoadZlibDictionaries(args[0])
+			if err != nil {
+				return err
+			}
+			comments, err := c.GetComments(dicts, 1_000_000, 64)
+			if err != nil {
+				return err
+			}
+			for _, name := range comments.Names() {
+				text, _ := comments.Get(name)
+				quoted, _ := json.Marshal(text)
+				fmt.Printf("%s %s\n", name, quoted)
+			}
+			return nil
+		}, nil
+	case name == "session-info" && len(args) == 0:
+		return func(c *s7.Client) error {
+			fmt.Printf("secured %v\n", c.SecuredSession())
+			if roles, ok := c.ServerSessionRoles(); ok {
+				fmt.Printf("roles %d\n", roles)
+			} else {
+				fmt.Println("roles -")
+			}
+			if oms, ok := c.SessionOMSVersion(); ok {
+				project := "-"
+				if oms.Project != nil {
+					project = strconv.FormatUint(uint64(*oms.Project), 10)
+				}
+				fmt.Printf("oms %d %s\n", oms.System, project)
+			} else {
+				fmt.Println("oms -")
+			}
+			if fp, ok := c.SessionKeyFingerprint(); ok {
+				fmt.Printf("session-key %s\n", fp)
+			} else {
+				fmt.Println("session-key -")
+			}
+			return nil
+		}, nil
+	case name == "device-info" && len(args) == 0:
+		return func(c *s7.Client) error {
+			info, ok := c.DeviceInfo()
+			if !ok {
+				return errors.New("the PLC sent no device string")
+			}
+			fmt.Printf("%s\n%s\n%s\n%s\n", info.OrderNumber, info.Firmware, info.Name, info.Family)
+			return nil
+		}, nil
+	case name == "read-value" && len(args) == 1:
+		return func(c *s7.Client) error {
+			v, err := c.ReadValue(args[0])
+			if err != nil {
+				return err
+			}
+			out, err := json.Marshal(v)
+			if err != nil {
+				return err
+			}
+			fmt.Println(string(out))
+			return nil
+		}, nil
+	case name == "write-value" && len(args) == 2:
+		d := json.NewDecoder(strings.NewReader(args[1]))
+		d.UseNumber()
+		var raw any
+		if err := d.Decode(&raw); err != nil {
+			return nil, errUsage
+		}
+		value := jsonValue(raw)
+		return func(c *s7.Client) error { return c.WriteValue(args[0], value) }, nil
 	case name == "identification" && len(args) == 0:
 		return func(c *s7.Client) error {
 			id, err := c.ReadIdentification()
@@ -771,4 +887,28 @@ func alarmLine(a s7.Alarm) string {
 		line += fmt.Sprintf(" %d=%q", l, a.Texts[l].AlarmText)
 	}
 	return line
+}
+
+// jsonValue turns decoded JSON into what WriteValue takes: integers as int64, other
+// numbers as float64.
+func jsonValue(v any) any {
+	switch x := v.(type) {
+	case json.Number:
+		if n, err := x.Int64(); err == nil {
+			return n
+		}
+		f, _ := x.Float64()
+		return f
+	case []any:
+		for i := range x {
+			x[i] = jsonValue(x[i])
+		}
+		return x
+	case map[string]any:
+		for k := range x {
+			x[k] = jsonValue(x[k])
+		}
+		return x
+	}
+	return v
 }

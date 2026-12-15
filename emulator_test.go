@@ -1,0 +1,148 @@
+package s7commplus
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestEmulatorReconnect runs against the Python emulator when integration/run.py gives
+// its address in S7COMMPLUS_EMULATOR: Reconnect sets up a new session and Resubscribe
+// brings back a data subscription.
+func TestEmulatorReconnect(t *testing.T) {
+	address := os.Getenv("S7COMMPLUS_EMULATOR")
+	if address == "" {
+		t.Skip("S7COMMPLUS_EMULATOR is not set; integration/run.py sets it")
+	}
+	ctx := context.Background()
+	c, err := Dial(ctx, address, &Options{Emulator: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	before := c.SessionID()
+	item := SubscriptionItemOf(Address{Area: IDDBAccessAreaBase | 1, LIDs: []uint32{3, 0, 4}})
+	old, err := c.Subscribe([]SubscriptionItem{item}, &SubscribeOptions{Cycle: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ReceiveNotification(5 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Reconnect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if c.SessionID() == before {
+		t.Errorf("the session id stayed 0x%X after Reconnect", before)
+	}
+	if _, err := c.ReadDB(1, 0, 4); err != nil {
+		t.Fatalf("read after Reconnect: %v", err)
+	}
+	renewed, err := c.Resubscribe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, ok := renewed[old]
+	if !ok || len(renewed) != 1 {
+		t.Fatalf("Resubscribe gave %v for subscription 0x%X", renewed, old)
+	}
+	n, err := c.ReceiveNotification(5 * time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.SubscriptionID != id || len(n.Items) != 1 || n.Items[0].Failed() {
+		t.Errorf("first notification after Resubscribe: %+v", n)
+	}
+	if again, err := c.Resubscribe(); err != nil || len(again) != 0 {
+		t.Errorf("a second Resubscribe gave %v, %v", again, err)
+	}
+}
+
+// dropConnection closes the TCP connection under the client, as a PLC that resets it.
+func dropConnection(c *Client) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_ = c.conn.conn.Close()
+}
+
+// TestEmulatorAutoReconnect: a read that finds the connection dropped reconnects and
+// runs again, a write does not, nor a read within the minimum interval, nor one while a
+// subscription depends on the session.
+func TestEmulatorAutoReconnect(t *testing.T) {
+	address := os.Getenv("S7COMMPLUS_EMULATOR")
+	if address == "" {
+		t.Skip("S7COMMPLUS_EMULATOR is not set; integration/run.py sets it")
+	}
+	c, err := Dial(context.Background(), address, &Options{Emulator: true, AutoReconnect: true,
+		AutoReconnectMinInterval: 300 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	want, err := c.ReadDB(1, 0, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dropConnection(c)
+	if got, err := c.ReadDB(1, 0, 4); err != nil || string(got) != string(want) {
+		t.Fatalf("read after a drop: %x, %v", got, err)
+	}
+	if g := c.ConnectionGeneration(); g != 1 {
+		t.Fatalf("generation %d after one automatic reconnect", g)
+	}
+
+	// Within the minimum interval the drop reaches the caller.
+	dropConnection(c)
+	if _, err := c.ReadValues(nil); !errors.Is(err, ErrConnection) {
+		t.Fatalf("a read right after a reconnect: %v", err)
+	}
+	time.Sleep(350 * time.Millisecond)
+	if _, err := c.CPUState(); err != nil {
+		t.Fatalf("CPUState after the interval: %v", err)
+	}
+
+	// A write is never replayed; the next read reconnects.
+	time.Sleep(350 * time.Millisecond)
+	dropConnection(c)
+	if err := c.WriteDB(1, 0, want); !errors.Is(err, ErrConnection) {
+		t.Fatalf("a write after a drop: %v", err)
+	}
+	generation := c.ConnectionGeneration()
+	if _, err := c.ReadIdentification(); err != nil || c.ConnectionGeneration() != generation+1 {
+		t.Fatalf("read after the failed write: %v, generation %d", err, c.ConnectionGeneration())
+	}
+
+	// A live subscription stands auto-reconnect down.
+	time.Sleep(350 * time.Millisecond)
+	item := SubscriptionItemOf(Address{Area: IDDBAccessAreaBase | 1, LIDs: []uint32{3, 0, 4}})
+	if _, err := c.Subscribe([]SubscriptionItem{item}, &SubscribeOptions{Cycle: 20 * time.Millisecond}); err != nil {
+		t.Fatal(err)
+	}
+	dropConnection(c)
+	if _, err := c.ReadDB(1, 0, 4); !errors.Is(err, ErrConnection) || !strings.Contains(err.Error(), "Resubscribe") {
+		t.Fatalf("a read with a subscription: %v", err)
+	}
+	if err := c.Reconnect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Resubscribe(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Turned off, or after Close, nothing reconnects.
+	c.SetAutoReconnect(false)
+	time.Sleep(350 * time.Millisecond)
+	dropConnection(c)
+	if _, err := c.ReadDB(1, 0, 4); !errors.Is(err, ErrConnection) {
+		t.Fatalf("a read with auto-reconnect off: %v", err)
+	}
+	c.SetAutoReconnect(true)
+	_ = c.Close()
+	if _, err := c.ReadDB(1, 0, 4); !errors.Is(err, ErrConnection) {
+		t.Fatalf("a read after Close: %v", err)
+	}
+}
