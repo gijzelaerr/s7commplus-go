@@ -6,6 +6,8 @@
 //	    [--pin SHA256HEX | --insecure | --tls-ca PEM] [--tls-cert PEM --tls-key PEM]
 //	    [--password PW [--user NAME]] HOST PORT COMMAND...
 //
+//	info                               session id, version, TLS, SessionKey, protection
+//	                                   level and device string, one per line
 //	read DB START SIZE                 the bytes as hex
 //	write DB START HEX
 //	browse                             "number name" per data block
@@ -68,7 +70,7 @@ import (
 
 const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] [--sessionkey] [--session-key-fingerprint FF:KEYID] [--test-key2 HEX] [--renew] " +
 	"[--pin SHA256HEX | --insecure | --tls-ca PEM] [--tls-cert PEM --tls-key PEM] [--password PW [--user NAME]] HOST PORT " +
-	"(read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
+	"(info | read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
 	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
 	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run | read-value NAME | write-value NAME JSON | device-info | program-objects | explore-xml DICTDIR RID [ATTR...] | comments DICTDIR | session-info)"
@@ -577,6 +579,24 @@ func parseCommand(args []string) (command, error) {
 				text, _ := comments.Get(name)
 				quoted, _ := json.Marshal(text)
 				fmt.Printf("%s %s\n", name, quoted)
+			}
+			return nil
+		}, nil
+	case name == "info" && len(args) == 0:
+		return func(c *s7.Client) error {
+			fmt.Printf("session 0x%08x\n", c.SessionID())
+			fmt.Printf("version %d\n", c.ProtocolVersion())
+			fmt.Printf("tls %v\n", c.TLSVersion() != "")
+			if fp, ok := c.SessionKeyFingerprint(); ok {
+				fmt.Printf("session-key %s\n", fp)
+			}
+			if level, ok := c.ProtectionLevel(); ok {
+				fmt.Printf("protection-level %d\n", level)
+			} else {
+				fmt.Println("protection-level none")
+			}
+			if device, ok := c.DeviceString(); ok {
+				fmt.Printf("device %s\n", device)
 			}
 			return nil
 		}, nil
