@@ -10,6 +10,7 @@ package sessionkey
 import (
 	"encoding/hex"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -33,4 +34,19 @@ func PublicKey(fingerprint string) ([]byte, Family, error) {
 	}
 	b, _ := hex.DecodeString(key)
 	return b, Family(family), nil
+}
+
+// Fingerprints returns the bundled public keys of a key family, sorted: the candidates to
+// try when a PLC names only its family, or no key at all (s7commplus
+// fingerprints_for_family).
+func Fingerprints(family Family) []string {
+	prefix := fmt.Sprintf("%02X:", byte(family))
+	var out []string
+	for fingerprint := range publicKeys {
+		if strings.HasPrefix(fingerprint, prefix) {
+			out = append(out, fingerprint)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

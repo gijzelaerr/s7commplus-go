@@ -34,10 +34,10 @@ func (c *Client) ServerSessionRoles() (uint32, bool) {
 func (c *Client) SessionKeyFingerprint() (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.s.sessionKey == nil || c.s.tls || c.s.fingerprint == "" {
+	if c.s.sessionKey == nil || c.s.tls || c.s.keyFingerprint == "" {
 		return "", false
 	}
-	return c.s.fingerprint, true
+	return c.s.keyFingerprint, true
 }
 
 // OMSVersion is the OMS version of a session: SystemOMS (64..448, V1..V7) and the

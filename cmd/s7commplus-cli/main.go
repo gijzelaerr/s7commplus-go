@@ -2,7 +2,7 @@
 // of lean-s7commplus's lean-s7commplus-cli, so that the same integration tests drive both:
 //
 //	s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N]
-//	    [--sessionkey] [--test-key2 HEX] [--renew]
+//	    [--sessionkey] [--session-key-fingerprint FF:KEYID] [--test-key2 HEX] [--renew]
 //	    [--pin SHA256HEX | --insecure | --tls-ca PEM] [--tls-cert PEM --tls-key PEM]
 //	    [--password PW [--user NAME]] HOST PORT COMMAND...
 //
@@ -32,7 +32,9 @@
 // SessionKey replies place their IntegrityIds differently from a controller's.
 //
 // A V1 SessionKey session starts whenever the PLC asks for one; --sessionkey is accepted
-// for lean-s7commplus-cli's command lines. --test-key2 HEX uses that key2 instead of a
+// for lean-s7commplus-cli's command lines. --session-key-fingerprint FF:KEYID names the
+// public key for a PLC that advertises only its key family or none; without it the client
+// tries the family's bundled keys. --test-key2 HEX uses that key2 instead of a
 // random one, so the session key matches the one an emulator holds, and --password PW
 // legitimates the session. --renew renews the session key once after connecting.
 //
@@ -64,7 +66,7 @@ import (
 	s7 "github.com/gijzelaerr/s7commplus-go"
 )
 
-const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] [--sessionkey] [--test-key2 HEX] [--renew] " +
+const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] [--sessionkey] [--session-key-fingerprint FF:KEYID] [--test-key2 HEX] [--renew] " +
 	"[--pin SHA256HEX | --insecure | --tls-ca PEM] [--tls-cert PEM --tls-key PEM] [--password PW [--user NAME]] HOST PORT " +
 	"(read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
 	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
@@ -170,6 +172,9 @@ func run(args []string) (int, error) {
 		case rest[0] == "--sessionkey":
 			// SessionKey sessions start whenever the PLC asks for one.
 			rest = rest[1:]
+		case rest[0] == "--session-key-fingerprint" && len(rest) > 1:
+			opts.SessionKeyFingerprint = rest[1]
+			rest = rest[2:]
 		case rest[0] == "--test-key2" && len(rest) > 1:
 			key2, err := parseHex(rest[1])
 			if err != nil || len(key2) != 24 {
