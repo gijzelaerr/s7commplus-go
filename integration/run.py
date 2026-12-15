@@ -554,6 +554,14 @@ def key_probe_checks() -> None:
             info.returncode == 0 and f"session-key {family00}" in info.stdout.splitlines(),
             f"S7-1500 FW V1.8 without a key id: the client probes family 00: {info.stdout!r} {info.stderr!r}",
         )
+        info = cli(port, "info")
+        lines = info.stdout.splitlines()
+        expect(
+            info.returncode == 0
+            and lines[1:4] == ["version 1", "tls false", f"session-key {family00}"]
+            and lines[-1] == "device 1;6ES7 512-1SK01-0AB0 ;V1.8",
+            f"S7-1500 FW V1.8 without a key id: info: {info.stdout!r} {info.stderr!r}",
+        )
         read = cli(port, "read", "1", "2", "4")
         expect(
             read.returncode == 0 and read.stdout.strip() == "02030405",

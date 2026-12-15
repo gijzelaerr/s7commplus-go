@@ -105,3 +105,11 @@ func structElementUints(raw []byte) map[uint32]uint32 {
 	}
 	return out
 }
+
+// DeviceString is the device string of the session's ServerSessionVersion, such as
+// "1;6ES7 512-1SK01-0AB0 ;V1.8"; ok is false when the PLC sent none.
+func (c *Client) DeviceString() (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return SessionVersionString(c.s.serverSessionVersion)
+}
