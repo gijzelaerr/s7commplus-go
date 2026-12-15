@@ -59,7 +59,7 @@ ACCESS_DENIED = 0x80008318FFFFFF9C
 
 
 # DB_AllTypes_Std, DB41 of a CPU 1512C-1 PN (6ES7 512-1CK01-0AB0) FW V2.9, from s7commplus
-# tests/fixtures/s7_1500_db_alltypes_std.py (gijzelaerr/s7commplus, MIT): the reply body to
+# tests/fixtures/s7_1500_db_alltypes_std.py (gijzelaerr/s7commplus-python, MIT): the reply body to
 # an EXPLORE of the OMS type-info container, cut to the DB's type object 0x92000029, and
 # 50 bytes of the DB from offset 926. The PLC sent the return value (00), the ExploreId
 # (000000c9) and the IntegrityId (0c) before the objects; the emulator sends its EXPLORE

@@ -17,16 +17,16 @@ import "fmt"
 type ItemKind int
 
 const (
-	ItemObjectStart ItemKind = iota
-	ItemObjectEnd
-	ItemAttribute
-	ItemAttributeStruct
-	ItemRelation
-	ItemVartypes
-	ItemVarnames
-	ItemMember
-	ItemMemberStruct
-	ItemStructEnd
+	ItemObjectStart     ItemKind = iota // a StartOfObject (A1)
+	ItemObjectEnd                       // a TerminatingObject (A2)
+	ItemAttribute                       // an attribute and its value
+	ItemAttributeStruct                 // an attribute whose value is a struct
+	ItemRelation                        // a relation to another object
+	ItemVartypes                        // a type object's vartype list
+	ItemVarnames                        // a type object's varname list
+	ItemMember                          // a struct member and its value
+	ItemMemberStruct                    // a struct member that is a struct
+	ItemStructEnd                       // the end of a struct
 )
 
 // Item is one element of an object tree.

@@ -1,11 +1,3 @@
-// Package s7commplus is an unofficial pure-Go client for the Siemens S7CommPlus protocol
-// of S7-1200 and S7-1500 PLCs.
-//
-// The codecs follow lean-s7commplus, whose conformance corpus they pass, and the session
-// behaviour follows the Python s7commplus package; the constants are those of
-// s7commplus/protocol.py, which cites the Wireshark S7CommPlus dissector and
-// thomas-v2/S7CommPlusDriver for them. Only test against an isolated, non-safety-critical
-// controller.
 package s7commplus
 
 // ProtocolID is the first byte of every S7CommPlus frame and of its trailer.

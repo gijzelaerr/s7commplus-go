@@ -167,14 +167,6 @@ func buildExplorePayload(exploreID uint32, attributes []uint32) []byte {
 	return append(out, 0, 0, 0, 0, 0)
 }
 
-// buildExploreV3Payload is the EXPLORE layout of a V1 SessionKey session (s7commplus
-// _build_explore_payload_v3).
-func buildExploreV3Payload(exploreID uint32, sequence byte) []byte {
-	out := binary.BigEndian.AppendUint32(nil, exploreID)
-	out = append(out, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, sequence)
-	return append(out, 0, 0, 0, 0, 0)
-}
-
 // buildGetVarSubstreamedPayload reads one attribute of an object (s7commplus
 // _build_get_var_substreamed_payload); the IntegrityId goes before the last four bytes.
 func buildGetVarSubstreamedPayload(object, address uint32, fixedQualifier bool) []byte {
@@ -260,7 +252,7 @@ func decodeReadReply(payload []byte) (readReply, error) {
 
 // results matches a reply to count items, as s7commplus _parse_read_items does: each item
 // is answered once, with a value or an error; an empty value next to an error (how an
-// S7-1500 answers a missing DB, gijzelaerr/s7commplus#130) is the error. A reply with a
+// S7-1500 answers a missing DB, gijzelaerr/s7commplus-python#130) is the error. A reply with a
 // non-zero return value whose lists name no failed item refuses the request as a whole.
 func (r readReply) results(count int, operation string) ([]ItemResult, error) {
 	for item := range r.values {
@@ -294,7 +286,7 @@ func (r readReply) results(count int, operation string) ([]ItemResult, error) {
 }
 
 // serviceExecutedWithPartialError is the code of a SetMultiVariables reply that lists
-// the items it refused (gijzelaerr/s7commplus#193).
+// the items it refused (gijzelaerr/s7commplus-python#193).
 const serviceExecutedWithPartialError = 19
 
 // decodeWriteReply returns the PLC's error for each refused item, numbered from 1, as

@@ -331,8 +331,12 @@ def session_info_checks(port: int, sessionkey: bool) -> None:
     finally:
         client.disconnect()
     info = cli(port, "session-info")
+    got = info.stdout.splitlines()
+    # The emulator sends its per-connection session id as Roles (305), so the two
+    # connections differ there: compare the other lines and that both have a value.
+    roles_agree = len(got) == len(expected) and (got[1] == expected[1] or (got[1] != "roles -" and expected[1] != "roles -"))
     expect(
-        info.returncode == 0 and info.stdout.splitlines() == expected,
+        info.returncode == 0 and roles_agree and got[:1] + got[2:] == expected[:1] + expected[2:],
         f"session-info agrees with the Python client: {info.stdout!r} {info.stderr!r} vs {expected!r}",
     )
 

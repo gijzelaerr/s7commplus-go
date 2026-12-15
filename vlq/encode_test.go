@@ -9,7 +9,7 @@ import (
 )
 
 // testdata/encode.json holds [kind, value, hex] triples produced by s7commplus's encoders
-// (s7commplus/vlq.py at gijzelaerr/s7commplus 417562b): edge values around every power of
+// (s7commplus/vlq.py at gijzelaerr/s7commplus-python 417562b): edge values around every power of
 // two and 200 random values per kind.
 func TestEncodersMatchPython(t *testing.T) {
 	raw, err := os.ReadFile("testdata/encode.json")

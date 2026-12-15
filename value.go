@@ -11,7 +11,7 @@ import (
 // PValues (flags 0x00, or 0x80 as a CPU 1512SP F-1 PN FW V1.8.4 sends), fixed-size arrays
 // of fixed-width elements and arrays of BLOBs (flags 0x10, or 0x90), and sparse arrays of
 // BLOBs or WSTRINGs (flags 0x40). Arrays of VLQ elements and packed structs are refused
-// until their wire format is pinned (gijzelaerr/s7commplus#147 and #150).
+// until their wire format is pinned (gijzelaerr/s7commplus-python#147 and #150).
 
 // ValueKind says how a Value is laid out.
 type ValueKind int

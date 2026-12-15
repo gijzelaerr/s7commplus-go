@@ -25,8 +25,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
       - run: test -z "$(gofmt -l .)"
@@ -38,7 +38,7 @@ jobs:
           go test ./vlq -run '^$' -fuzz FuzzDecoders -fuzztime 30s
           go test . -run '^$' -fuzz FuzzReplies -fuzztime 30s
       - run: go build -o s7commplus-decode-oracle${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/s7commplus-decode-oracle
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: Fetch the conformance corpus at CORPUS_PIN
@@ -47,6 +47,24 @@ jobs:
           git -C .corpus checkout --quiet "$(cat CORPUS_PIN)"
       - name: The decoder oracle passes the conformance corpus
         run: python .corpus/integration/conformance.py check-oracle --kinds "$(cat CORPUS_KINDS)" ./s7commplus-decode-oracle${{ runner.os == 'Windows' && '.exe' || '' }}
+
+  lint:
+    name: Static checks and the oldest Go
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: go run honnef.co/go/tools/cmd/staticcheck@latest ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Build and test with the go.mod minimum
+        run: |
+          go install "golang.org/dl/go$(go mod edit -json | jq -r .Go)@latest"
+          gomin="$(go env GOPATH)/bin/go$(go mod edit -json | jq -r .Go)"
+          "$gomin" download
+          "$gomin" vet ./...
+          "$gomin" test ./...
 
   integration:
     name: Against the Python emulator (${{ matrix.os }})
@@ -59,15 +77,15 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: Install s7commplus at S7COMMPLUS_PIN
-        run: python -m pip install "s7commplus @ git+https://github.com/gijzelaerr/s7commplus@$(cat S7COMMPLUS_PIN)"
+        run: python -m pip install "s7commplus @ git+https://github.com/gijzelaerr/s7commplus-python@$(cat S7COMMPLUS_PIN)"
       - name: The request layouts and alarm decodes still match the pinned Python client
         run: |
           python integration/request_vectors.py > requests.json

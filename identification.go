@@ -240,8 +240,8 @@ func (c *Client) SetPLCTime(t time.Time) error {
 type OperatingStateRequest int32
 
 const (
-	RequestStop OperatingStateRequest = 1
-	RequestRun  OperatingStateRequest = 3
+	RequestStop OperatingStateRequest = 1 // switch the CPU to STOP
+	RequestRun  OperatingStateRequest = 3 // switch the CPU to RUN
 )
 
 // buildOperatingStatePayload is the SetVariable that writes OperatingStateREQ as a DINT
