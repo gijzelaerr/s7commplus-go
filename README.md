@@ -8,9 +8,9 @@ SessionKey and TLS sessions, symbolic tags, subscriptions, alarms and more. No c
 dependencies outside the standard library.
 
 > [!WARNING]
-> This is an unofficial implementation, tested against the
-> [s7commplus](https://github.com/gijzelaerr/s7commplus-python) emulator only. Use it
-> with an isolated, non-safety-critical controller.
+> This is an unofficial implementation, not a Siemens product, and it has been tested
+> against the [s7commplus-python](https://github.com/gijzelaerr/s7commplus-python)
+> emulator only. Use it only with an isolated, non-safety-critical controller.
 
 ## Install
 
@@ -18,7 +18,7 @@ dependencies outside the standard library.
 go get github.com/gijzelaerr/s7commplus-go
 ```
 
-## Use
+## Quick start
 
 ```go
 client, err := s7commplus.DialHostPort(ctx, "192.168.0.1", 102, nil)
@@ -32,9 +32,13 @@ speed, err := client.ReadValue("Motor.speed")    // a tag by name, as a Go value
 err = client.WriteValue("Motor.setpoint", 1500.0)
 ```
 
-See the [package documentation](https://pkg.go.dev/github.com/gijzelaerr/s7commplus-go)
-for TLS, subscriptions, alarms and the rest, and
-[`cmd/s7commplus-cli`](cmd/s7commplus-cli) for a command-line client.
+## Documentation
+
+- [Package documentation](https://pkg.go.dev/github.com/gijzelaerr/s7commplus-go): TLS,
+  passwords, tags, subscriptions, alarms and the rest
+- [Command-line client](cmd/s7commplus-cli)
+- [Contributing](CONTRIBUTING.md): tests, the emulator and the conformance corpus
+- [Changelog](CHANGELOG.md)
 
 ## Related projects
 
@@ -42,27 +46,24 @@ This project is one of a family of open-source Siemens S7 libraries and tools:
 
 **Classic S7 (S7-300/400, and PUT/GET on S7-1200/1500)**
 
-- [python-snap7](https://github.com/gijzelaerr/python-snap7): pure Python client, server emulator and tools.
-- [lean-s7](https://github.com/gijzelaerr/lean-s7): Lean 4 implementation with machine-checked codec properties and a language-neutral conformance corpus.
+- [python-snap7](https://github.com/gijzelaerr/python-snap7): Python client, server emulator and tools (`pip install python-snap7`).
+- [s7-lean](https://github.com/gijzelaerr/s7-lean): Lean 4 implementation with machine-checked codec properties; its conformance corpus checks python-snap7.
 
 **S7CommPlus (S7-1200/1500)**
 
-- [s7commplus](https://github.com/gijzelaerr/s7commplus-python): Python client and server emulator (`pip install s7commplus`); the behavioural reference for the other implementations.
-- [s7commplus-lean](https://github.com/gijzelaerr/s7commplus-lean): Lean 4 implementation with machine-checked codec properties; its conformance corpus checks the ports below.
+- [s7commplus-python](https://github.com/gijzelaerr/s7commplus-python): Python client and server emulator (`pip install s7commplus`); the behavioural reference for the other implementations.
+- [s7commplus-lean](https://github.com/gijzelaerr/s7commplus-lean): Lean 4 implementation with machine-checked codec properties; its conformance corpus checks the other implementations.
 - [s7commplus-c](https://github.com/gijzelaerr/s7commplus-c): C11 client with a header-only C++17 wrapper.
 - [s7commplus-rust](https://github.com/gijzelaerr/s7commplus-rust): Rust client.
 - [s7commplus-java](https://github.com/gijzelaerr/s7commplus-java): Java client.
 
-**Applications and test material**
+**Applications, research and test material**
 
-- [ha-s7](https://github.com/gijzelaerr/ha-s7): Home Assistant integration built on python-snap7 and s7commplus.
+- [ha-s7](https://github.com/gijzelaerr/ha-s7): Home Assistant integration built on python-snap7 and s7commplus-python.
 - [s7-ground-truth](https://github.com/gijzelaerr/s7-ground-truth): TIA Portal test project with expected values, for checking S7 client libraries against real PLCs.
+- [s7commplus-research](https://github.com/gijzelaerr/s7commplus-research): Research behind the V1 SessionKey implementation of s7commplus-python.
 
-## Contributing
+## License
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the tests and the conformance checks.
-
-## Licence
-
-MIT. The V1 SessionKey code in `sessionkey/` derives from HarpoS7 (MIT) and carries its
+MIT; see [LICENSE](LICENSE). The V1 SessionKey code in `sessionkey/` derives from HarpoS7 (MIT) and carries its
 notice.

@@ -1,5 +1,5 @@
 // Command s7commplus-cli is a command-line S7CommPlus client with the commands and output
-// of s7commplus-lean's lean-s7commplus-cli, so that the same integration tests drive both:
+// of s7commplus-lean's s7commplus-lean-cli, so that the same integration tests drive both:
 //
 //	s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N]
 //	    [--sessionkey] [--session-key-fingerprint FF:KEYID] [--test-key2 HEX] [--renew]
@@ -34,13 +34,13 @@
 // SessionKey replies place their IntegrityIds differently from a controller's.
 //
 // A V1 SessionKey session starts whenever the PLC asks for one; --sessionkey is accepted
-// for lean-s7commplus-cli's command lines. --session-key-fingerprint FF:KEYID names the
+// for s7commplus-lean-cli's command lines. --session-key-fingerprint FF:KEYID names the
 // public key for a PLC that advertises only its key family or none; without it the client
 // tries the family's bundled keys. --test-key2 HEX uses that key2 instead of a
 // random one, so the session key matches the one an emulator holds, and --password PW
 // legitimates the session. --renew renews the session key once after connecting.
 //
-// --pin, --insecure and --tls-ca run the session over TLS, as lean-s7commplus-tls-cli
+// --pin, --insecure and --tls-ca run the session over TLS, as s7commplus-lean-tls-cli
 // does: --pin checks the SHA-256 fingerprint of the PLC certificate (colons allowed),
 // --insecure accepts any certificate and says so, --tls-ca verifies it against a CA (and
 // the host name). --tls-cert and --tls-key offer a client certificate. Over TLS,
@@ -249,7 +249,7 @@ func run(args []string) (int, error) {
 }
 
 // legitimate legitimates a TLS session after it opens and says what it did, as
-// lean-s7commplus-tls-cli does: the legacy exchange has no user name, so --user is then
+// s7commplus-lean-tls-cli does: the legacy exchange has no user name, so --user is then
 // left out with a warning.
 func legitimate(client *s7.Client, password, user string) error {
 	mode := client.LegitimationMode()

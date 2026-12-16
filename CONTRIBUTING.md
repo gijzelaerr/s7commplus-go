@@ -18,7 +18,7 @@ python integration/tls.py   # TLS sessions and password legitimation
 ```
 
 `cmd/s7commplus-cli` speaks the command-line contract of s7commplus-lean's
-`lean-s7commplus-cli`, so the same checks drive both.
+`s7commplus-lean-cli`, so the same checks drive both.
 
 ## Vectors from the Python client
 
