@@ -7,7 +7,7 @@ import (
 )
 
 // cursor reads untrusted bytes; every read is bounds-checked and fails with a
-// DecodeError instead of panicking, as lean-s7's bounded cursor does.
+// DecodeError instead of panicking, as s7-lean's bounded cursor does.
 type cursor struct {
 	data   []byte
 	offset int
