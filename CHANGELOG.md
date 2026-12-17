@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `Options.Timeout` now bounds each step of the session setup (connect, TLS handshake,
+  each setup reply) instead of the whole setup. A CPU 1211C FW V4.7 with TLS and a
+  login needs about 6 s for the whole setup, so the 5 s default timed out about half the
+  time there.
+- `s7commplus-cli --timeout SECONDS` sets it.
+
 ## v0.1.0 (2026-12-15)
 
 First release.

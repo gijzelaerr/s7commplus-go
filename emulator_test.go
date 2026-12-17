@@ -3,8 +3,10 @@ package s7commplus
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -144,5 +146,84 @@ func TestEmulatorAutoReconnect(t *testing.T) {
 	_ = c.Close()
 	if _, err := c.ReadDB(1, 0, 4); !errors.Is(err, ErrConnection) {
 		t.Fatalf("a read after Close: %v", err)
+	}
+}
+
+// slowProxy forwards between a client and address, holding back each reply until delay
+// after the client's last frame, as a PLC that takes delay to answer each request.
+func slowProxy(t *testing.T, address string, delay time.Duration) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			client, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			server, err := net.Dial("tcp", address)
+			if err != nil {
+				_ = client.Close()
+				return
+			}
+			var mu sync.Mutex
+			var asked time.Time
+			go func() {
+				defer server.Close()
+				buffer := make([]byte, 65536)
+				for {
+					n, err := client.Read(buffer)
+					if err != nil {
+						return
+					}
+					mu.Lock()
+					asked = time.Now()
+					mu.Unlock()
+					if _, err := server.Write(buffer[:n]); err != nil {
+						return
+					}
+				}
+			}()
+			go func() {
+				defer client.Close()
+				buffer := make([]byte, 65536)
+				for {
+					n, err := server.Read(buffer)
+					if err != nil {
+						return
+					}
+					mu.Lock()
+					due := asked.Add(delay)
+					mu.Unlock()
+					time.Sleep(time.Until(due))
+					if _, err := client.Write(buffer[:n]); err != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+	return listener.Addr().String()
+}
+
+// TestEmulatorSlowSetup: Timeout bounds each step of the session setup, not the whole
+// setup, which on a CPU 1211C with TLS and a login takes longer than the 5 s default
+// while every step takes less.
+func TestEmulatorSlowSetup(t *testing.T) {
+	address := os.Getenv("S7COMMPLUS_EMULATOR")
+	if address == "" {
+		t.Skip("S7COMMPLUS_EMULATOR is not set; integration/run.py sets it")
+	}
+	proxy := slowProxy(t, address, 600*time.Millisecond)
+	c, err := Dial(context.Background(), proxy, &Options{Emulator: true, Timeout: time.Second})
+	if err != nil {
+		t.Fatalf("a setup of three 0.6 s steps with a 1 s timeout: %v", err)
+	}
+	defer c.Close()
+	if _, err := c.ReadDB(1, 0, 4); err != nil {
+		t.Fatal(err)
 	}
 }

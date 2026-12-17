@@ -68,7 +68,7 @@ import (
 	s7 "github.com/gijzelaerr/s7commplus-go"
 )
 
-const usage = "usage: s7commplus-cli [--emulator] [--max-items N] [--max-request-bytes N] [--sessionkey] [--session-key-fingerprint FF:KEYID] [--test-key2 HEX] [--renew] " +
+const usage = "usage: s7commplus-cli [--emulator] [--timeout SECONDS] [--max-items N] [--max-request-bytes N] [--sessionkey] [--session-key-fingerprint FF:KEYID] [--test-key2 HEX] [--renew] " +
 	"[--pin SHA256HEX | --insecure | --tls-ca PEM] [--tls-cert PEM --tls-key PEM] [--password PW [--user NAME]] HOST PORT " +
 	"(info | read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
 	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
@@ -167,6 +167,13 @@ func run(args []string) (int, error) {
 			keyFile, rest = rest[1], rest[2:]
 		case rest[0] == "--user" && len(rest) > 1 && !hasUser:
 			user, hasUser = rest[1], true
+			rest = rest[2:]
+		case rest[0] == "--timeout" && len(rest) > 1:
+			seconds, err := strconv.ParseFloat(rest[1], 64)
+			if err != nil || seconds <= 0 || seconds > 3600 {
+				return 2, errUsage
+			}
+			opts.Timeout = time.Duration(seconds * float64(time.Second))
 			rest = rest[2:]
 		case rest[0] == "--renew":
 			renew = true

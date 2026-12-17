@@ -23,7 +23,9 @@ import (
 // Options configure a Client. The zero value is usable: every zero field takes its
 // default.
 type Options struct {
-	// Timeout bounds the TCP connect and the whole session setup. Default 5 s.
+	// Timeout bounds each step of the session setup: the TCP and ISO connect, the TLS
+	// handshake, and the wait for each setup reply. Default 5 s. A CPU 1211C FW V4.7 with
+	// TLS and a login takes about 6 s for the whole setup, each step well within 5 s.
 	Timeout time.Duration
 	// RequestTimeout bounds the wait for each reply once the session is set up.
 	// Default: Timeout.
@@ -246,8 +248,7 @@ func (c *Client) resetSessionState() {
 // when the PLC does not name its key in full.
 func (c *Client) openOnce(ctx context.Context, candidate string) error {
 	c.probeFamily, c.awaitingKeySetup = "", false
-	deadline := time.Now().Add(c.opts.Timeout)
-	ctx, cancel := context.WithDeadline(ctx, deadline)
+	ctx, cancel := context.WithTimeout(ctx, c.opts.Timeout)
 	defer cancel()
 	conn, err := dialISO(ctx, c.peer, c.opts.Timeout)
 	if err != nil {
@@ -261,12 +262,12 @@ func (c *Client) openOnce(ctx context.Context, candidate string) error {
 		if err != nil {
 			host = c.peer
 		}
-		if err := c.startTLS(host, deadline); err != nil {
+		if err := c.startTLS(host); err != nil {
 			c.closeTransport()
 			return err
 		}
 	}
-	if err := c.setup(deadline, candidate); err != nil {
+	if err := c.setup(candidate); err != nil {
 		c.closeTransport()
 		return err
 	}
@@ -308,12 +309,12 @@ func DialHostPort(ctx context.Context, host string, port int, opts *Options) (*C
 // the SecurityKey of a V1 SessionKey session when the PLC asks for one), the SessionKey
 // activation and password legitimation, and reads the protection level, as s7commplus
 // S7CommPlusConnection.connect does without TLS.
-func (c *Client) setup(deadline time.Time, candidate string) error {
+func (c *Client) setup(candidate string) error {
 	p := c.s.encodeCreateObject()
 	if err := c.sendFrame(p.frame); err != nil {
 		return err
 	}
-	version, payload, err := c.awaitReply(p, deadline)
+	version, payload, err := c.awaitReply(p, c.stepDeadline())
 	if err != nil {
 		return err
 	}
@@ -353,7 +354,7 @@ func (c *Client) setup(deadline time.Time, candidate string) error {
 	if err := c.sendFrame(setup.frame); err != nil {
 		return err
 	}
-	_, reply, err := c.awaitReply(setup, deadline)
+	_, reply, err := c.awaitReply(setup, c.stepDeadline())
 	if err != nil {
 		return err
 	}
@@ -392,6 +393,11 @@ func (c *Client) setup(deadline time.Time, candidate string) error {
 		c.legitimation = report
 	}
 	return nil
+}
+
+// stepDeadline is the deadline of one step of the session setup, from now.
+func (c *Client) stepDeadline() time.Time {
+	return time.Now().Add(c.opts.Timeout)
 }
 
 // readProtectionLevel reads the session's effective protection level. A PLC that does
