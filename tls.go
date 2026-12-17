@@ -150,7 +150,7 @@ func tlsConfig(o Options, host string) (*tls.Config, error) {
 // startTLS sends InitSSL in the clear and runs the TLS handshake inside COTP, then
 // switches the PDU stream to the TLS plaintext. It keeps the OMS exporter secret, which
 // only a TLS 1.3 session has (s7commplus derives it from TLS 1.3 only).
-func (c *Client) startTLS(host string, deadline time.Time) error {
+func (c *Client) startTLS(host string) error {
 	config, err := tlsConfig(c.opts, host)
 	if err != nil {
 		return err
@@ -159,12 +159,12 @@ func (c *Client) startTLS(host string, deadline time.Time) error {
 	if err := c.conn.send(p.frame); err != nil {
 		return err
 	}
-	if _, _, err := c.awaitReply(p, deadline); err != nil {
+	if _, _, err := c.awaitReply(p, c.stepDeadline()); err != nil {
 		return fmt.Errorf("InitSSL: %w", err)
 	}
 	c.cotp = &cotpConn{iso: c.conn}
 	conn := tls.Client(c.cotp, config)
-	_ = conn.SetDeadline(deadline)
+	_ = conn.SetDeadline(c.stepDeadline())
 	if err := conn.Handshake(); err != nil {
 		if errors.Is(err, ErrCertificate) || errors.Is(err, ErrTimeout) {
 			return err
