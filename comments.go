@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"unicode/utf16"
 )
 
 // Attribute ids of the interface and comment documents of a block.
@@ -119,7 +118,7 @@ func areaCommentsFor(streams []PresetStream) (blockComments, error) {
 // parseComments reads {key: {language: text}} from the Comment entries of the documents
 // of kind; an entry without key, or a DictEntry without text, is skipped.
 func parseComments(streams []PresetStream, kind, key string) (*commentMap, error) {
-	out := newCommentMap()
+	var docs []*xmlNode
 	for _, s := range streams {
 		if s.Kind != kind {
 			continue
@@ -128,6 +127,15 @@ func parseComments(streams []PresetStream, kind, key string) (*commentMap, error
 		if err != nil {
 			return nil, fmt.Errorf("%w: %s document is not well-formed XML: %v", ErrBlockInterface, kind, err)
 		}
+		docs = append(docs, root)
+	}
+	return lineCommentsOf(docs, key), nil
+}
+
+// lineCommentsOf reads {key: {language: text}} from the Comment entries of docs, in order.
+func lineCommentsOf(docs []*xmlNode, key string) *commentMap {
+	out := newCommentMap()
+	for _, root := range docs {
 		for _, comment := range root.iter("Comment", nil) {
 			value, ok := comment.get(key)
 			if !ok {
@@ -144,7 +152,7 @@ func parseComments(streams []PresetStream, kind, key string) (*commentMap, error
 			}
 		}
 	}
-	return out, nil
+	return out
 }
 
 // CommentCollector gathers the names, interfaces and comments of blocks and process
@@ -203,27 +211,39 @@ func exploreObjects(items []Item) []*exploreObject {
 	return top
 }
 
-// pythonName decodes a name attribute as s7commplus does: UTF-16BE when it holds a zero
-// byte, one byte per character otherwise, without trailing NULs.
-func pythonName(raw []byte) string {
-	var s string
-	if bytes.IndexByte(raw, 0) >= 0 {
-		units := make([]uint16, len(raw)/2)
-		for i := range units {
-			units[i] = uint16(raw[2*i])<<8 | uint16(raw[2*i+1])
+// commentCandidate is an object Add takes: a process area, or a data block, FB or UDT
+// with a name.
+type commentCandidate struct {
+	rid, classID uint32
+	name         string
+	// area: a process area, whatever its class. root: a data block, which Resolve
+	// starts from.
+	area, root bool
+	// documents are the bytes of CommentAttributes, empty for one the object lacks.
+	documents [][]byte
+}
+
+// commentCandidates lists the objects Add takes from decoded items, breadth first.
+func commentCandidates(items []Item) []commentCandidate {
+	var out []commentCandidate
+	objects := exploreObjects(items)
+	for len(objects) > 0 {
+		obj := objects[0]
+		objects = append(objects[1:], obj.children...)
+		name := decodeObjectName(obj.attributes[IDObjectVariableTypeName])
+		_, isArea := processAreaNames[obj.rid]
+		isBlock := obj.classID == IDDBClass || obj.classID == IDFBClass || obj.classID == IDUDTClass
+		if !isArea && !(name != "" && isBlock) {
+			continue
 		}
-		s = string(utf16.Decode(units))
-		if len(raw)%2 == 1 {
-			s += "�"
+		c := commentCandidate{rid: obj.rid, classID: obj.classID, name: name, area: isArea,
+			root: obj.classID == IDDBClass && obj.rid&0xFFFF0000 == IDDBClassRelationArea<<16}
+		for _, attribute := range CommentAttributes {
+			c.documents = append(c.documents, obj.attributes[attribute])
 		}
-	} else {
-		runes := make([]rune, len(raw))
-		for i, b := range raw {
-			runes[i] = rune(b)
-		}
-		s = string(runes)
+		out = append(out, c)
 	}
-	return strings.TrimRight(s, "\x00")
+	return out
 }
 
 // Add takes the blocks and process areas of an EXPLORE reply (its payload, starting with
@@ -234,35 +254,28 @@ func (cc *CommentCollector) Add(payload []byte) error {
 	if _, err := c.vu64(); err != nil {
 		return fmt.Errorf("EXPLORE payload is truncated or malformed: %w", err)
 	}
-	var objects []*exploreObject
+	var candidates []commentCandidate
 	if start := bytes.IndexByte(payload[c.offset:], ElementStartOfObject); start >= 0 {
 		items, err := DecodeTrees(payload[c.offset+start:])
 		if err != nil {
 			return fmt.Errorf("EXPLORE payload is truncated or malformed: %w", err)
 		}
-		objects = exploreObjects(items)
+		candidates = commentCandidates(items)
 	}
-	for len(objects) > 0 {
-		obj := objects[0]
-		objects = append(objects[1:], obj.children...)
-		name := pythonName(obj.attributes[IDObjectVariableTypeName])
-		_, isArea := processAreaNames[obj.rid]
-		isBlock := obj.classID == IDDBClass || obj.classID == IDFBClass || obj.classID == IDUDTClass
-		if !isArea && !(name != "" && isBlock) {
-			continue
-		}
-		if obj.classID == IDDBClass && obj.rid&0xFFFF0000 == IDDBClassRelationArea<<16 && !cc.rootSeen[name] {
+	for _, obj := range candidates {
+		name := obj.name
+		if obj.root && !cc.rootSeen[name] {
 			cc.rootSeen[name] = true
 			cc.roots = append(cc.roots, name)
 		}
 		var streams []PresetStream
-		for _, attribute := range CommentAttributes {
-			streams = append(streams, PresetStreams(obj.attributes[attribute], cc.dicts)...)
+		for _, document := range obj.documents {
+			streams = append(streams, PresetStreams(document, cc.dicts)...)
 		}
 		if len(streams) == 0 {
 			continue
 		}
-		if isArea {
+		if obj.area {
 			bc, err := areaCommentsFor(streams)
 			if err != nil {
 				cc.Skipped = append(cc.Skipped, fmt.Errorf("comments of object 0x%08X: %w", obj.rid, err))

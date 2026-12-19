@@ -1,6 +1,9 @@
 package s7commplus
 
-import "fmt"
+import (
+	"bytes"
+	"fmt"
+)
 
 // Attribute ids of a block object that ProgramObjects reads when the controller sends
 // them (s7commplus protocol.Ids).
@@ -86,9 +89,18 @@ func (c *Client) ProgramObjects() ([]ProgramObject, error) {
 }
 
 // collectProgramObjects lists each object when it closes, with the attributes it holds
-// itself (not those of the objects inside it).
+// itself (not those of the objects inside it), as s7commplus _parse_program_objects and
+// s7commplus-lean programObjects read them. A struct attribute's value is the bytes of its
+// members.
 func collectProgramObjects(items []Item) []ProgramObject {
 	var out, stack []ProgramObject
+	structID, structDepth := uint32(0), 0
+	var structBytes []byte
+	apply := func(id uint32, array bool, datatype byte, raw []byte) {
+		if len(stack) > 0 {
+			applyProgramAttribute(&stack[len(stack)-1], id, array, datatype, raw)
+		}
+	}
 	for _, it := range items {
 		switch it.Kind {
 		case ItemObjectStart:
@@ -98,58 +110,68 @@ func collectProgramObjects(items []Item) []ProgramObject {
 				out = append(out, stack[len(stack)-1])
 				stack = stack[:len(stack)-1]
 			}
-		case ItemAttribute, ItemAttributeStruct:
-			if len(stack) == 0 {
-				continue
+		case ItemAttribute:
+			apply(it.ID, it.Value.Kind == KindArray || it.Value.Kind == KindBlobArray, it.Value.Datatype, it.Value.Bytes())
+		case ItemAttributeStruct:
+			structID, structDepth, structBytes = it.ID, 1, nil
+		case ItemMemberStruct:
+			if structDepth > 0 {
+				structDepth++
 			}
-			applyProgramAttribute(&stack[len(stack)-1], it)
+		case ItemMember:
+			if structDepth > 0 {
+				structBytes = append(structBytes, it.Value.Bytes()...)
+			}
+		case ItemStructEnd:
+			if structDepth == 1 {
+				apply(structID, false, TypeStruct, structBytes)
+			}
+			if structDepth > 0 {
+				structDepth--
+			}
 		}
 	}
 	return out
 }
 
-func applyProgramAttribute(o *ProgramObject, it Item) {
-	v := it.Value
-	if it.Kind == ItemAttributeStruct {
-		// KnowhowProtected's value is a struct whose presence alone is the signal.
-		if it.ID == IDBlockKnowhowProtected {
-			o.KnowhowProtected = true
+// knowhowIntegers are the datatypes whose Block.KnowhowProtected value counts by being
+// zero or not; any other value marks the block by being there.
+var knowhowIntegers = []byte{TypeUSInt, TypeUInt, TypeUDInt, TypeByte, TypeWord, TypeDWord}
+
+func applyProgramAttribute(o *ProgramObject, id uint32, array bool, datatype byte, raw []byte) {
+	bigEndian := func(b []byte) uint32 {
+		var n uint32
+		for _, x := range b {
+			n = n<<8 | uint32(x)
 		}
-		return
+		return n
 	}
-	switch it.ID {
+	switch id {
 	case IDObjectVariableTypeName:
-		if v.Kind == KindScalar {
-			o.Name = trimNul(decodeName(v.Raw))
-		}
+		o.Name = decodeObjectName(raw)
 	case IDBlockLanguage:
 		// A fixed-width USINT or UINT, never a VLQ.
-		if v.Kind == KindScalar && len(v.Raw) >= 1 && v.Datatype == TypeUSInt {
-			n := uint32(v.Raw[0])
+		if !array && len(raw) >= 1 && datatype == TypeUSInt {
+			n := bigEndian(raw[:1])
 			o.Language = &n
-		} else if v.Kind == KindScalar && len(v.Raw) >= 2 && (v.Datatype == TypeUInt || v.Datatype == TypeWord) {
-			n := uint32(v.Raw[0])<<8 | uint32(v.Raw[1])
+		} else if !array && len(raw) >= 2 && (datatype == TypeUInt || datatype == TypeWord) {
+			n := bigEndian(raw[:2])
 			o.Language = &n
 		}
 	case IDBlockKnowhowProtected:
-		o.KnowhowProtected = true
+		if !array && bytes.IndexByte(knowhowIntegers, datatype) >= 0 {
+			o.KnowhowProtected = len(bytes.Trim(raw, "\x00")) > 0
+		} else {
+			o.KnowhowProtected = true
+		}
 	case IDBlockUnlinked:
-		if len(v.Raw) > 0 {
-			o.Unlinked = v.Raw[0] != 0
+		if len(raw) > 0 {
+			o.Unlinked = raw[0] != 0
 		}
 	case IDBlockBlockNumber:
-		if v.Kind == KindScalar && (v.Datatype == TypeUInt || v.Datatype == TypeUDInt) {
-			if n, ok := v.Uint(); ok {
-				m := uint32(n)
-				o.BlockNumber = &m
-			}
+		if len(raw) > 0 && !array && (datatype == TypeUInt || datatype == TypeUDInt) {
+			n := bigEndian(raw)
+			o.BlockNumber = &n
 		}
 	}
-}
-
-func trimNul(s string) string {
-	for len(s) > 0 && s[len(s)-1] == 0 {
-		s = s[:len(s)-1]
-	}
-	return s
 }

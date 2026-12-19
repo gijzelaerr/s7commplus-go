@@ -3,6 +3,7 @@ package s7commplus
 import (
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // DeviceInfo is what a PLC's ServerSessionVersion says about it.
@@ -23,7 +24,7 @@ type DeviceInfo struct {
 func ParseDeviceString(s string) (DeviceInfo, bool) {
 	fields := strings.Split(s, ";")
 	for i := range fields {
-		fields[i] = strings.TrimSpace(fields[i])
+		fields[i] = strings.TrimFunc(fields[i], isPythonSpace)
 	}
 	if len(fields) < 3 || fields[1] == "" {
 		return DeviceInfo{}, false
@@ -42,6 +43,12 @@ func DeviceName(orderNumber string) string {
 		}
 	}
 	return deviceNames[key]
+}
+
+// isPythonSpace is Python's str.isspace, whose str.strip s7commplus applies: it also
+// strips the separators U+001C to U+001F, which unicode.IsSpace does not.
+func isPythonSpace(r rune) bool {
+	return unicode.IsSpace(r) || (0x1c <= r && r <= 0x1f)
 }
 
 var softwareOrSP = regexp.MustCompile(`\b1\d{3}SP|\b15\d\dS\b`)

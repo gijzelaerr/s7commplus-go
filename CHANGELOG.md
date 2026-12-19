@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- The conformance oracle and CI now check all 44 decoder kinds of the s7commplus-lean
+  corpus (was 12). Bugs this found and fixed, each now as strict as s7commplus-lean:
+  - Block and object names are read UTF-8 first, then UTF-16BE (with a zero byte) or
+    Latin-1 (gijzelaerr/s7commplus-python#325); program objects took UTF-16BE only.
+  - EXPLORE replies with bytes after the objects are refused.
+  - A read reply with a non-zero return value and no error list is refused.
+  - A preset-dictionary stream that is cut short is refused instead of read in part, and
+    streams are inflated by a zlib-compatible decoder (compress/flate called some streams
+    zlib reads "corrupt").
+  - The XML reader (TIA comments, interfaces, block properties) follows the subset
+    s7commplus-lean accepts instead of `encoding/xml`, which took malformed markup such as
+    `<!)--` as a directive.
+  - Program objects decide know-how protection by the attribute's value, and struct
+    members no longer leak into their parent's attributes.
+  - Device strings are trimmed like Python's `str.strip` (0x1c to 0x1f too).
+- `sessionkey.PlcsimBlob`, `sessionkey.PlcsimLegitimation` and `sessionkey.Gcm24Encrypt`:
+  the S7-PLCSIM (key family 03) SessionKey blob and legitimation answer, checked byte for
+  byte against s7commplus. The client does not use them yet.
 - `Options.Timeout` now bounds each step of the session setup (connect, TLS handshake,
   each setup reply) instead of the whole setup. A CPU 1211C FW V4.7 with TLS and a
   login needs about 6 s for the whole setup, so the 5 s default timed out about half the

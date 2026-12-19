@@ -255,6 +255,9 @@ func decodeReadReply(payload []byte) (readReply, error) {
 // S7-1500 answers a missing DB, gijzelaerr/s7commplus-python#130) is the error. A reply with a
 // non-zero return value whose lists name no failed item refuses the request as a whole.
 func (r readReply) results(count int, operation string) ([]ItemResult, error) {
+	if r.returnValue != 0 && len(r.errors) == 0 {
+		return nil, &ReturnValueError{Operation: operation, Code: r.returnValue}
+	}
 	for item := range r.values {
 		if item > uint32(count) {
 			return nil, protocolError("read reply names item %d of %d", item, count)
@@ -267,9 +270,6 @@ func (r readReply) results(count int, operation string) ([]ItemResult, error) {
 		if item > uint32(count) {
 			return nil, protocolError("read reply names item %d of %d", item, count)
 		}
-	}
-	if r.returnValue != 0 && len(r.errors) == 0 {
-		return nil, &ReturnValueError{Operation: operation, Code: r.returnValue}
 	}
 	out := make([]ItemResult, count)
 	for i := 1; i <= count; i++ {

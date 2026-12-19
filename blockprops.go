@@ -52,6 +52,8 @@ type BlockProperties struct {
 	Title, Comment         []Text
 	TypeInfoRID            *uint32
 	HasIdentES             bool
+	// IdentES is the BLOB of attribute 2449, which Details reads.
+	IdentES []byte
 }
 
 // BlockType is DB, FB, FC or OB from the block's ClassId (s7commplus _BLOCK_TYPES), or ""
@@ -207,7 +209,9 @@ func DecodeBlockProperties(relationID uint32, items []Item) (BlockProperties, er
 		r := uint32(*rid)
 		p.TypeInfoRID = &r
 	}
-	_, p.HasIdentES = scalarOf(attrs, IDBlockIdentES, TypeBlob)
+	if v, ok := scalarOf(attrs, IDBlockIdentES, TypeBlob); ok {
+		p.HasIdentES, p.IdentES = true, v.Raw
+	}
 	return p, nil
 }
 
@@ -220,4 +224,91 @@ func (c *Client) BlockProperties(relationID uint32) (BlockProperties, error) {
 		return BlockProperties{}, err
 	}
 	return DecodeBlockProperties(relationID, items)
+}
+
+// BlockDetails is what a block's IdentES document (attribute 2449) adds to its properties,
+// as s7commplus parse_block_properties reads it: the author, family, user-defined ID and
+// version of its HeaderData element and, for a data block, the kind its DatablockType
+// element names and the FB or UDT it copies. A value the document does not hold is nil.
+type BlockDetails struct {
+	Author, Family, UserDefinedID, Version *string
+	// DataBlockType is the type attribute of a data block's DatablockType, as sent.
+	DataBlockType *string
+	// DataBlockKind is "global", "instance", "udt" or "unknown" for a data block, "" for
+	// other blocks. Without a DatablockType type, the type info decides.
+	DataBlockKind string
+	// TypeName and TypeNumber name the FB of an instance DB or the UDT of a typed DB.
+	TypeName   *string
+	TypeNumber *int64
+}
+
+// Details reads the block's IdentES document, the first IdentES preset-dictionary stream
+// of attribute 2449 decompressed with dicts; a block without one, or with one that is not
+// well-formed, has only the details its properties give.
+func (p BlockProperties) Details(dicts ZlibDictionaries) BlockDetails {
+	var root *xmlNode
+	for _, s := range PresetStreams(p.IdentES, dicts) {
+		if s.Kind == "IdentES" {
+			root, _ = parseXML(s.Text)
+			break
+		}
+	}
+	return blockDetails(p, root)
+}
+
+func blockDetails(p BlockProperties, root *xmlNode) BlockDetails {
+	element := func(tag string) *xmlNode {
+		if root == nil {
+			return nil
+		}
+		for _, n := range root.iter(tag, nil) {
+			if n != root {
+				return n
+			}
+		}
+		return nil
+	}
+	attr := func(n *xmlNode, name string) *string {
+		if n == nil {
+			return nil
+		}
+		if v, ok := n.get(name); ok {
+			return &v
+		}
+		return nil
+	}
+	header := element("HeaderData")
+	d := BlockDetails{Author: attr(header, "Author"), Family: attr(header, "Family"),
+		UserDefinedID: attr(header, "Name"), Version: attr(header, "Version")}
+	if p.BlockType() != "DB" {
+		return d
+	}
+	datablock := element("DatablockType")
+	d.DataBlockType = attr(datablock, "type")
+	if d.DataBlockType == nil {
+		withoutDocument := p
+		withoutDocument.HasIdentES = false
+		d.DataBlockKind = withoutDocument.DataBlockKind()
+	} else {
+		ofType := attr(datablock, "oftype")
+		switch t := *d.DataBlockType; {
+		case t == "SharedDB":
+			d.DataBlockKind = "global"
+		case t == "IDBofFB" && ofType != nil && *ofType == "FB":
+			d.DataBlockKind = "instance"
+		case t == "DBOfType" && ofType != nil && *ofType == "UDT":
+			d.DataBlockKind = "udt"
+		default:
+			d.DataBlockKind = "unknown"
+		}
+	}
+	if d.DataBlockKind == "instance" || d.DataBlockKind == "udt" {
+		d.TypeName = attr(datablock, "ofname")
+		if n := attr(datablock, "ofnumber"); n != nil {
+			if v, err := pyInt(*n, 10); err == nil {
+				d.TypeNumber = &v
+			}
+		}
+	}
+	return d
 }

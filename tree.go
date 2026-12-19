@@ -216,16 +216,22 @@ func decodeTree(c *cursor) ([]Item, error) {
 // DecodeTrees reads object trees back to back, as long as the next byte starts one (A1);
 // it does not read what follows them, such as a reply's IntegrityId and fill.
 func DecodeTrees(data []byte) ([]Item, error) {
+	items, _, err := decodeTrees(data)
+	return items, err
+}
+
+// decodeTrees is DecodeTrees that also returns the offset after the trees.
+func decodeTrees(data []byte) ([]Item, int, error) {
 	c := newCursor(data)
 	var items []Item
 	for c.remaining() > 0 && c.data[c.offset] == ElementStartOfObject {
 		tree, err := decodeTree(c)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		items = append(items, tree...)
 	}
-	return items, nil
+	return items, c.offset, nil
 }
 
 // attributeBytes returns the wire bytes of the last value of attribute id in items
