@@ -122,7 +122,7 @@ func parsePaom(text string) (rune, int, bool) {
 	if len(fields) < 3 {
 		return 0, 0, false
 	}
-	series, ok := modelSeries([]rune(fields[1]))
+	series, ok := orderNumberSeries([]rune(fields[1]))
 	if !ok {
 		return 0, 0, false
 	}
@@ -130,13 +130,72 @@ func parsePaom(text string) (rune, int, bool) {
 	return series, firmware, ok
 }
 
-func asciiUpper(s string) string {
-	return strings.Map(func(r rune) rune {
-		if 'a' <= r && r <= 'z' {
-			return r - 'a' + 'A'
+// dropPrefixAnyCase removes the upper-case ASCII prefix from field, matched in any case.
+func dropPrefixAnyCase(field []rune, prefix string) ([]rune, bool) {
+	p := []rune(prefix)
+	if len(field) < len(p) {
+		return nil, false
+	}
+	for i, r := range p {
+		c := field[i]
+		if 'a' <= c && c <= 'z' {
+			c = c - 'a' + 'A'
 		}
-		return r
-	}, s)
+		if c != r {
+			return nil, false
+		}
+	}
+	return field[len(p):], true
+}
+
+func trimSpaces(field []rune) []rune {
+	for len(field) > 0 && isASCIISpace(field[0]) {
+		field = field[1:]
+	}
+	return field
+}
+
+// orderNumberSeries is the series digit of an order number as s7commplus _parse_paom_string
+// picks it: 5 for a SINUMERIK ONE (6FC5 5xx, 6FC5 317), the 2 or 5 after 6AG2 for a SIPLUS
+// RAIL number, else modelSeries.
+func orderNumberSeries(field []rune) (rune, bool) {
+	if rest, ok := dropPrefixAnyCase(field, "6FC5"); ok {
+		rest = trimSpaces(rest)
+		if len(rest) >= 3 && ((rest[0] == '5' && isASCIIDigit(rest[1]) && isASCIIDigit(rest[2])) ||
+			(rest[0] == '3' && rest[1] == '1' && rest[2] == '7')) {
+			return '5', true
+		}
+	}
+	if rest, ok := dropPrefixAnyCase(trimSpaces(field), "6AG2"); ok {
+		rest = trimSpaces(rest)
+		if len(rest) >= 3 && (rest[0] == '2' || rest[0] == '5') && isASCIIDigit(rest[1]) && isASCIIDigit(rest[2]) {
+			return rest[0], true
+		}
+	}
+	return modelSeries(field)
+}
+
+func isASCIILetter(r rune) bool { return ('A' <= r && r <= 'Z') || ('a' <= r && r <= 'z') }
+
+// isS71200G2 is whether an order number is an S7-1200 G2's, as s7commplus
+// _S7_1200_G2_ORDER_NUMBER matches it: an S7-1200 number (21x) whose second group has a 5
+// in its fourth place (6ES7 214-1AH50-0XB0, 6ES7 216-1AL51-0XB0, 6AG1 214-1AF50-2XB0).
+func isS71200G2(field []rune) bool {
+	field = trimSpaces(field)
+	if len(field) == 0 || field[0] != '6' {
+		return false
+	}
+	rest, ok := dropPrefixAnyCase(field[1:], "ES7")
+	if !ok {
+		rest, ok = dropPrefixAnyCase(field[1:], "AG")
+		if !ok || len(rest) == 0 || !isASCIIDigit(rest[0]) {
+			return false
+		}
+		rest = rest[1:]
+	}
+	p := trimSpaces(rest)
+	return len(p) >= 10 && p[0] == '2' && p[1] == '1' && isASCIIDigit(p[2]) && p[3] == '-' && isASCIIDigit(p[4]) &&
+		isASCIILetter(p[5]) && isASCIILetter(p[6]) && p[7] == '5' && isASCIIDigit(p[8]) && p[9] == '-'
 }
 
 // DecideLegitimationMode is the exchange the firmware of a device string expects, as
@@ -155,7 +214,7 @@ func DecideLegitimationMode(text string) LegitimationMode {
 			return LegitimationLegacy
 		}
 		return LegitimationNew
-	case series == '2' && strings.Contains(asciiUpper(text), "50-0XB0"):
+	case series == '2' && isS71200G2([]rune(strings.Split(text, ";")[1])):
 		return LegitimationNew
 	case series == '2':
 		if firmware < 403 {
