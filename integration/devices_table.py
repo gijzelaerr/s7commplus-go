@@ -15,7 +15,7 @@ lines = [
     "package s7commplus",
     "",
     "// deviceNames maps Siemens order numbers to module names (s7commplus devices.DEVICE_NAMES,",
-    "// transcribed from TIA Portal's device catalog and not verified against live PLCs).",
+    "// checked against an export of TIA Portal V21.1's device catalog, not verified against live PLCs).",
     "var deviceNames = map[string]string{",
 ]
 lines += [f'\t"{order}": "{name}",' for order, name in sorted(DEVICE_NAMES.items())]

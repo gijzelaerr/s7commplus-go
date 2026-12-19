@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Password legitimation picks the new exchange for every S7-1200 G2, not only the order numbers
+  ending in `50-0XB0`: the CPU 1216C/1217C G2 (`51-0XB0`) and every SIPLUS G2 got none at V4.2,
+  so no password was sent. SIPLUS RAIL (`6AG2 ...`) order numbers are read too, and a
+  SINUMERIK ONE (`6FC5 5xx`, `6FC5 317`) counts as an S7-1500, as s7commplus does
+  (gijzelaerr/s7commplus-python#327).
+- The device table holds every CPU of TIA Portal V21.1's catalog (348 entries, was 76).
 - The conformance oracle and CI now check all 44 decoder kinds of the s7commplus-lean
   corpus (was 12). Bugs this found and fixed, each now as strict as s7commplus-lean:
   - Block and object names are read UTF-8 first, then UTF-16BE (with a zero byte) or
