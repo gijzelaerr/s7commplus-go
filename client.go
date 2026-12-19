@@ -1,6 +1,7 @@
 package s7commplus
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
@@ -16,6 +17,9 @@ import (
 	"sync"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
+
+	"github.com/gijzelaerr/s7commplus-go/vlq"
 
 	"github.com/gijzelaerr/s7commplus-go/sessionkey"
 )
@@ -500,24 +504,19 @@ func (c *Client) awaitReply(p pending, deadline time.Time) (byte, []byte, error)
 			}
 			continue
 		}
-		if len(message) >= 10 {
-			switch message[0] {
-			case OpcodeNotification:
-				if len(c.notifications) < maxQueuedNotifications {
-					c.notifications = append(c.notifications, message)
-				}
-				continue
-			case OpcodeResponse, OpcodeResponse2:
-				seq := binary.BigEndian.Uint16(message[7:])
-				if d := p.sequence - seq; d != 0 && d < 0x8000 {
-					if stale++; stale > maxStaleRepliesPerWait {
-						return 0, nil, protocolError("too many stale replies while waiting for sequence %d", p.sequence)
-					}
-					continue
-				}
-			default:
-				return 0, nil, protocolError("unexpected opcode 0x%02X while waiting for a reply", message[0])
+		switch classifyIncoming(message, p.sequence) {
+		case incomingNotification:
+			if len(c.notifications) < maxQueuedNotifications {
+				c.notifications = append(c.notifications, message)
 			}
+			continue
+		case incomingStale:
+			if stale++; stale > maxStaleRepliesPerWait {
+				return 0, nil, protocolError("too many stale replies while waiting for sequence %d", p.sequence)
+			}
+			continue
+		case incomingUnexpected:
+			return 0, nil, protocolError("unexpected opcode 0x%02X while waiting for a reply", message[0])
 		}
 		h, payload, err := c.s.checkReply(p, message)
 		if err != nil {
@@ -541,16 +540,49 @@ func (c *Client) fragments() func(version byte, data []byte) ([]byte, error) {
 			return verifier.verify(data)
 		}
 	}
-	return func(version byte, data []byte) ([]byte, error) {
-		if version == VersionV3 && len(data) > 0 {
-			n := int(data[0])
-			if len(data) <= 1+n {
-				return nil, protocolError("truncated S7CommPlus V3 integrity envelope")
-			}
-			return data[1+n:], nil
+	return plainFragment
+}
+
+// plainFragment is the application data of a fragment without a session key: after the
+// integrity envelope of a V3 frame, which nothing verifies.
+func plainFragment(version byte, data []byte) ([]byte, error) {
+	if version == VersionV3 && len(data) > 0 {
+		n := int(data[0])
+		if len(data) <= 1+n {
+			return nil, protocolError("truncated S7CommPlus V3 integrity envelope")
 		}
-		return data, nil
+		return data[1+n:], nil
 	}
+	return data, nil
+}
+
+// What a reply wait does with a message (s7commplus SessionCore._sort_incoming).
+const (
+	incomingReply = iota
+	incomingNotification
+	incomingStale
+	incomingUnexpected
+)
+
+// classifyIncoming sorts a message that arrives while waiting for the reply with sequence
+// number expected: a notification is queued, a response to one of the 32767 requests
+// before it is stale, any other response (or a message shorter than a response header)
+// is the reply, and any other opcode is unexpected.
+func classifyIncoming(message []byte, expected uint16) int {
+	if len(message) < 10 {
+		return incomingReply
+	}
+	switch message[0] {
+	case OpcodeNotification:
+		return incomingNotification
+	case OpcodeResponse, OpcodeResponse2:
+		seq := binary.BigEndian.Uint16(message[7:])
+		if d := expected - seq; d != 0 && d < 0x8000 {
+			return incomingStale
+		}
+		return incomingReply
+	}
+	return incomingUnexpected
 }
 
 // reply is a checked reply: its header, its body without the IntegrityId, its payload as
@@ -864,11 +896,34 @@ func exploreItems(payload []byte, header *bool, integrityID bool) ([]Item, error
 			}
 		}
 	}
-	items, err := DecodeTrees(c.rest())
+	items, n, err := decodeTrees(c.rest())
 	if err != nil {
 		return nil, fmt.Errorf("EXPLORE tree: %w", err)
 	}
+	// A controller ends its objects with zero bytes, or with an IntegrityId and zero
+	// bytes. Other bytes after them, such as the rest of an object a damaged byte closed
+	// early, are refused rather than ignored (s7commplus-lean exploreItems).
+	if hasHeader && !zeroTrailer(c.rest()[n:]) {
+		return nil, protocolError("EXPLORE reply: bytes after its objects")
+	}
 	return items, nil
+}
+
+// zeroTrailer reports whether rest is only zero bytes, or a VLQ and zero bytes.
+func zeroTrailer(rest []byte) bool {
+	zeros := func(b []byte) bool {
+		for _, x := range b {
+			if x != 0 {
+				return false
+			}
+		}
+		return true
+	}
+	if zeros(rest) {
+		return true
+	}
+	_, n, err := vlq.DecodeUint32(rest)
+	return err == nil && zeros(rest[n:])
 }
 
 // DataBlock is a data block of the PLC program.
@@ -914,7 +969,7 @@ func collectDataBlocks(items []Item) []DataBlock {
 			}
 			switch {
 			case it.ID == IDObjectVariableTypeName && it.Value.Datatype == TypeWString:
-				cur.Name = decodeName(it.Value.Raw)
+				cur.Name = decodeObjectName(it.Value.Raw)
 			case it.ID == IDBlockBlockNumber && (it.Value.Datatype == TypeUDInt || it.Value.Datatype == TypeUInt):
 				n, _ := it.Value.Uint()
 				cur.Number = uint32(n)
@@ -924,23 +979,57 @@ func collectDataBlocks(items []Item) []DataBlock {
 	return out
 }
 
-// decodeName reads a name attribute: UTF-16BE when it holds a zero byte (the emulator),
-// one byte per character otherwise (an S7-1500), as s7commplus decides.
-func decodeName(b []byte) string {
-	for _, x := range b {
-		if x == 0 {
-			units := make([]uint16, len(b)/2)
-			for i := range units {
-				units[i] = binary.BigEndian.Uint16(b[2*i:])
-			}
-			return string(utf16.Decode(units))
+// decodeObjectName reads an object name (ObjectVariableTypeName), such as a block name, as
+// s7commplus decode_object_name does: UTF-16BE when it holds a zero byte (the emulator),
+// else UTF-8 (an S7-1214C sends "Fußboden" as 46 75 C3 9F ..., gijzelaerr/s7commplus-python#325),
+// or one character per byte when it is not valid UTF-8; without trailing NULs.
+func decodeObjectName(b []byte) string {
+	var s string
+	switch {
+	case bytes.IndexByte(b, 0) >= 0:
+		s = utf16BEReplace(b)
+	case utf8.Valid(b):
+		s = string(b)
+	default:
+		runes := make([]rune, len(b))
+		for i, x := range b {
+			runes[i] = rune(x)
+		}
+		s = string(runes)
+	}
+	return strings.TrimRight(s, "\x00")
+}
+
+// utf16BEReplace is Python's bytes.decode("utf-16-be", errors="replace"): a lone surrogate
+// is U+FFFD, and so is a byte left over, together with a high surrogate just before it.
+func utf16BEReplace(b []byte) string {
+	isHigh := func(u uint16) bool { return 0xD800 <= u && u < 0xDC00 }
+	isLow := func(u uint16) bool { return 0xDC00 <= u && u < 0xE000 }
+	odd := len(b)%2 == 1
+	units := make([]uint16, len(b)/2)
+	for i := range units {
+		units[i] = binary.BigEndian.Uint16(b[2*i:])
+	}
+	var out []rune
+	for i := 0; i < len(units); i++ {
+		u := units[i]
+		switch {
+		case isHigh(u) && i+1 < len(units) && isLow(units[i+1]):
+			out = append(out, utf16.DecodeRune(rune(u), rune(units[i+1])))
+			i++
+		case isHigh(u) && i+1 == len(units):
+			out = append(out, utf8.RuneError)
+			odd = false
+		case isHigh(u) || isLow(u):
+			out = append(out, utf8.RuneError)
+		default:
+			out = append(out, rune(u))
 		}
 	}
-	runes := make([]rune, len(b))
-	for i, x := range b {
-		runes[i] = rune(x)
+	if odd {
+		out = append(out, utf8.RuneError)
 	}
-	return string(runes)
+	return string(out)
 }
 
 // s71500OrderNumber matches an S7-1500 order number in a ServerSessionVersion device

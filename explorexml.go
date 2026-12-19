@@ -2,7 +2,6 @@ package s7commplus
 
 import (
 	"bytes"
-	"compress/flate"
 	"compress/zlib"
 	"encoding/binary"
 	"errors"
@@ -90,13 +89,13 @@ func DecompressBlob(data []byte, dicts ZlibDictionaries) (string, error) {
 		if !ok {
 			return "", fmt.Errorf("%w: adler32=0x%08x", ErrUnknownDictionary, id)
 		}
-		// The raw deflate stream after the header. Like s7commplus (zlib's
-		// decompressobj), the trailing Adler-32 is not checked and a stream cut short
-		// gives what it holds.
-		r := flate.NewReaderDict(bytes.NewReader(data[6:]), dict.Data)
-		out, err = io.ReadAll(r)
-		if errors.Is(err, io.ErrUnexpectedEOF) {
-			err = nil
+		// The raw deflate stream after the header. The trailing Adler-32 is not checked, as zlib's decompressobj does not; a
+		// stream cut short is refused rather than read in part (s7commplus-lean
+		// ExploreXml.attempt).
+		var truncated bool
+		out, truncated, err = inflateRaw(data[6:], dict.Data)
+		if err == nil && truncated {
+			err = errTruncatedStream
 		}
 	} else {
 		var r io.ReadCloser
@@ -114,6 +113,45 @@ func DecompressBlob(data []byte, dicts ZlibDictionaries) (string, error) {
 	return string(out), nil
 }
 
+// errTruncatedStream is a preset-dictionary stream whose input ends before its final block.
+var errTruncatedStream = errors.New("zlib stream is cut short")
+
+// presetIdentities are the preset dictionaries s7commplus knows, by Adler-32: the kind
+// and version in the names of its zlib_dicts files (from thomas-v2/S7CommPlusDriver).
+var presetIdentities = map[uint32]struct {
+	Kind    string
+	Version uint32
+}{
+	0x1398a37f: {"CompilerSettings", 0x90000001},
+	0x1bac39f0: {"DebugInfo", 0x90000001},
+	0x3c55436a: {"LineComm", 0x98000001},
+	0x4b8416f0: {"IntfDesc", 0x90000001},
+	0x5814b03b: {"IdentES", 0x98000001},
+	0x66052b13: {"DebugInfo IntfDesc", 0x98000001},
+	0x79b2bda3: {"LineComm", 0x90000001},
+	0x81d8db20: {"IdentES", 0x90000002},
+	0x845fc605: {"NWT", 0x98000001},
+	0x9b6a3a92: {"ExtRefData", 0x90000001},
+	0xab6fa31e: {"NWC", 0x90000001},
+	0xb0155ff8: {"IntRefData", 0x98000001},
+	0xc5d26ac3: {"NWC", 0x98000001},
+	0xce9b821b: {"IntfDescTag", 0x90000001},
+	0xda4a88f4: {"IntRefData", 0x90000001},
+	0xdf91b6bb: {"IdentES", 0x90000001},
+	0xe2729ea1: {"TagLineComm", 0x90000001},
+	0xefaeae49: {"BodyDesc", 0x90000001},
+	0xfd69ac74: {"NWT", 0x90000001},
+}
+
+// presetHeader returns the dictionary Adler-32 of the preset-dictionary zlib header at
+// pos: CMF 0x78, the FDICT flag and a valid FCHECK.
+func presetHeader(data []byte, pos int) (uint32, bool) {
+	if pos+6 > len(data) || data[pos] != 0x78 || data[pos+1]&0x20 == 0 || binary.BigEndian.Uint16(data[pos:])%31 != 0 {
+		return 0, false
+	}
+	return binary.BigEndian.Uint32(data[pos+2:]), true
+}
+
 // PresetStream is a decompressed preset-dictionary zlib stream.
 type PresetStream struct {
 	Kind    string
@@ -127,10 +165,11 @@ type PresetStream struct {
 func PresetStreams(data []byte, dicts ZlibDictionaries) []PresetStream {
 	var out []PresetStream
 	for pos := 0; pos+6 <= len(data); pos++ {
-		if data[pos] != 0x78 || data[pos+1]&0x20 == 0 || binary.BigEndian.Uint16(data[pos:])%31 != 0 {
+		id, ok := presetHeader(data, pos)
+		if !ok {
 			continue
 		}
-		d, ok := dicts[binary.BigEndian.Uint32(data[pos+2:])]
+		d, ok := dicts[id]
 		if !ok {
 			continue
 		}
@@ -146,17 +185,29 @@ func PresetStreams(data []byte, dicts ZlibDictionaries) []PresetStream {
 // FindAndDecompress decompresses the first zlib stream found in an EXPLORE reply: a
 // preset-dictionary stream (78 7D) first, then the standard headers 78 01, 78 5E, 78 9C
 // and 78 DA, as s7commplus find_and_decompress does. ok is false when none decodes.
+// A preset-dictionary stream cut short gives no document: ok is false.
 func FindAndDecompress(data []byte, dicts ZlibDictionaries) (text string, ok bool) {
+	text, ok, err := findAndDecompress(data, dicts)
+	return text, ok && err == nil
+}
+
+// findAndDecompress is FindAndDecompress that fails for a preset-dictionary stream cut
+// short instead of trying the next magic (s7commplus-lean ExploreXml.findAndDecompress).
+func findAndDecompress(data []byte, dicts ZlibDictionaries) (string, bool, error) {
 	for _, magic := range [][]byte{{0x78, 0x7D}, {0x78, 0x01}, {0x78, 0x5E}, {0x78, 0x9C}, {0x78, 0xDA}} {
 		pos := bytes.Index(data, magic)
 		if pos < 0 {
 			continue
 		}
-		if s, err := DecompressBlob(data[pos:], dicts); err == nil {
-			return s, true
+		s, err := DecompressBlob(data[pos:], dicts)
+		if err == nil {
+			return s, true, nil
+		}
+		if errors.Is(err, errTruncatedStream) {
+			return "", false, err
 		}
 	}
-	return "", false
+	return "", false, nil
 }
 
 // ExploreRaw sends an EXPLORE of object (0: the PLC program) for the given attributes

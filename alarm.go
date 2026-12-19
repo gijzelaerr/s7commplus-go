@@ -82,10 +82,26 @@ type AlarmEvent struct {
 }
 
 // alarmAttribute is a top-level attribute of an alarm object: a value, or a struct's
-// direct members.
+// direct members in order (a member that is itself a struct has a nil value).
 type alarmAttribute struct {
 	value   *Value
-	members map[uint32]Value
+	members []alarmMember
+}
+
+type alarmMember struct {
+	key   uint32
+	value *Value
+}
+
+// member is the value of the last member with key, as s7commplus's dictionary keeps it;
+// ok is false without one.
+func (a alarmAttribute) member(key uint32) (*Value, bool) {
+	for i := len(a.members) - 1; i >= 0; i-- {
+		if a.members[i].key == key {
+			return a.members[i].value, true
+		}
+	}
+	return nil, false
 }
 
 // splitObjects splits decoded trees into their outermost objects.
@@ -122,11 +138,16 @@ func alarmAttributes(items []Item) map[uint32]alarmAttribute {
 			out[it.ID] = alarmAttribute{value: &v}
 		case len(stack) == 1 && it.Kind == ItemAttributeStruct:
 			current = it.ID
-			out[it.ID] = alarmAttribute{members: map[uint32]Value{}}
+			out[it.ID] = alarmAttribute{}
 		case len(stack) == 2 && stack[1] == frameStruct && it.Kind == ItemMember:
-			out[current].members[it.ID] = it.Value
+			v := it.Value
+			a := out[current]
+			a.members = append(a.members, alarmMember{it.ID, &v})
+			out[current] = a
 		case len(stack) == 2 && stack[1] == frameStruct && it.Kind == ItemMemberStruct:
-			delete(out[current].members, it.ID) // not a value s7commplus reads
+			a := out[current]
+			a.members = append(a.members, alarmMember{it.ID, nil}) // not a value s7commplus reads
+			out[current] = a
 		}
 		next, ok := step(stack, it)
 		if !ok {
@@ -137,30 +158,6 @@ func alarmAttributes(items []Item) map[uint32]alarmAttribute {
 	return out
 }
 
-// pythonNumber is int() of an alarm attribute: integers, and floats truncated.
-func pythonNumber(v Value) (*big.Int, bool) {
-	if n, ok := PythonInt(v); ok {
-		return n, true
-	}
-	if v.Kind != KindScalar {
-		return nil, false
-	}
-	var f float64
-	switch {
-	case v.Datatype == TypeReal && len(v.Raw) == 4:
-		f = float64(math.Float32frombits(binary.BigEndian.Uint32(v.Raw)))
-	case v.Datatype == TypeLReal && len(v.Raw) == 8:
-		f = math.Float64frombits(binary.BigEndian.Uint64(v.Raw))
-	default:
-		return nil, false
-	}
-	if math.IsNaN(f) || math.IsInf(f, 0) {
-		return nil, false
-	}
-	n, _ := big.NewFloat(math.Trunc(f)).Int(nil)
-	return n, true
-}
-
 func alarmInt(attrs map[uint32]alarmAttribute, id uint32) (*big.Int, error) {
 	a, ok := attrs[id]
 	if !ok {
@@ -169,9 +166,9 @@ func alarmInt(attrs map[uint32]alarmAttribute, id uint32) (*big.Int, error) {
 	if a.value == nil {
 		return nil, fmt.Errorf("alarm attribute %d is a struct", id)
 	}
-	n, ok := pythonNumber(*a.value)
+	n, ok := PythonInt(*a.value)
 	if !ok {
-		return nil, fmt.Errorf("alarm attribute %d is not a number", id)
+		return nil, fmt.Errorf("alarm attribute %d is not an integer", id)
 	}
 	return n, nil
 }
@@ -201,99 +198,195 @@ func pythonUTF8(b []byte) string {
 // it expects one.
 func isBlob(v Value) bool { return v.Kind == KindScalar && v.Datatype == TypeBlob }
 
-// decodeAlarm reads an alarm object as s7commplus _alarm_from_object does. languages
-// filters the texts (nil: all).
-func decodeAlarm(items []Item, languages []uint32) (Alarm, error) {
+// alarmTextsRaw are the texts of one language as the alarm object carries them: text
+// ids 1 (info text), 2 (alarm text) and 3 to 11, as UTF-8 bytes.
+type alarmTextsRaw struct {
+	language uint32
+	texts    [11][]byte
+}
+
+// alarmRecord is an alarm object as s7commplus _alarm_from_object reads it, before its
+// texts are decoded and filled in (s7commplus-lean AlarmRecord).
+type alarmRecord struct {
+	cpuAlarmID, allStatesInfo, domain, messageType, sequenceCounter *big.Int
+	// name is nil when attribute 233 holds a value that is not a WString.
+	name                            []byte
+	state                           string
+	timestamp, acknowledgeTimestamp *big.Int
+	hmiInfo                         []byte
+	associated                      []Value
+	texts                           []alarmTextsRaw
+}
+
+// alarmRecordOf reads an alarm object; it fails when one of the five integer fields is
+// not an integer.
+func alarmRecordOf(items []Item) (alarmRecord, error) {
 	attrs := alarmAttributes(items)
-	var a Alarm
-	id, err := alarmInt(attrs, IDAlarmCPUAlarmID)
-	if err != nil {
-		return a, err
-	}
-	if id.Sign() < 0 || !id.IsUint64() {
-		return a, errors.New("alarm id is out of range")
-	}
-	a.CPUAlarmID = id.Uint64()
+	var r alarmRecord
 	for _, f := range []struct {
 		id  uint32
-		dst *int64
+		dst **big.Int
 	}{
-		{IDAlarmAllStatesInfo, &a.AllStatesInfo}, {IDAlarmDomain, &a.Domain},
-		{IDAlarmMessageType, &a.MessageType}, {IDAlarmSequenceCounter, &a.SequenceCounter},
+		{IDAlarmCPUAlarmID, &r.cpuAlarmID}, {IDAlarmAllStatesInfo, &r.allStatesInfo}, {IDAlarmDomain, &r.domain},
+		{IDAlarmMessageType, &r.messageType}, {IDAlarmSequenceCounter, &r.sequenceCounter},
 	} {
 		n, err := alarmInt(attrs, f.id)
 		if err != nil {
-			return a, err
+			return r, err
 		}
-		if *f.dst, err = smallInt(n, f.id); err != nil {
-			return a, err
-		}
+		*f.dst = n
 	}
-	if name, ok := attrs[IDObjectVariableTypeName]; ok && name.value != nil {
-		if text, ok := name.value.Text(); ok {
-			a.Name = pythonUTF8([]byte(text))
+	r.name = []byte{}
+	if name, ok := attrs[IDObjectVariableTypeName]; ok {
+		r.name = nil
+		if name.value != nil {
+			if text, ok := name.value.Text(); ok {
+				r.name = []byte(text)
+			}
 		}
 	}
 	stateID, state := uint32(IDAlarmComing), "coming"
 	if _, ok := attrs[IDAlarmComing]; !ok {
 		stateID, state = IDAlarmGoing, "going"
 	}
-	a.State = "unknown"
-	var associated []Value
-	if s, ok := attrs[stateID]; ok {
-		a.State = state
-		if s.members != nil {
-			stamp := func(id uint32) *uint64 {
-				v, ok := s.members[id]
-				if !ok {
-					return nil
+	r.state = "unknown"
+	if s, ok := attrs[stateID]; ok && !(s.value != nil && s.value.Kind == KindScalar && s.value.Datatype == TypeNull) {
+		r.state = state
+		memberInt := func(key uint32) *big.Int {
+			if v, ok := s.member(key); ok && v != nil {
+				if n, ok := PythonInt(*v); ok {
+					return n
 				}
-				n, ok := PythonInt(v)
-				if !ok || n.Sign() < 0 || !n.IsUint64() {
-					return nil
-				}
-				u := n.Uint64()
-				return &u
 			}
-			a.Timestamp = stamp(idAlarmStateTimestamp)
-			a.AcknowledgeTimestamp = stamp(idAlarmStateAcknowledged)
-			if v, ok := s.members[idAlarmStateAssociatedValues]; ok && v.Kind == KindBlobArray && v.Datatype == TypeBlob {
-				associated = v.Elements
+			return nil
+		}
+		if s.value == nil {
+			r.timestamp = memberInt(idAlarmStateTimestamp)
+			r.acknowledgeTimestamp = memberInt(idAlarmStateAcknowledged)
+			if v, ok := s.member(idAlarmStateAssociatedValues); ok && v != nil && v.Kind == KindBlobArray {
+				for _, e := range v.Elements {
+					if isBlob(e) {
+						r.associated = append(r.associated, e)
+					}
+				}
 			}
 		}
 	}
+	r.hmiInfo = []byte{}
 	if h, ok := attrs[IDAlarmHMIInfo]; ok && h.value != nil && isBlob(*h.value) {
-		a.HMIInfo = h.value.Raw
-	} else {
-		a.HMIInfo = []byte{}
+		r.hmiInfo = h.value.Raw
 	}
-	a.AssociatedValues = make([][]byte, len(associated))
-	for i, v := range associated {
+	r.texts = alarmTextsOf(attrs[IDAlarmTexts])
+	return r, nil
+}
+
+// alarmTextsOf groups the BLOB entries of an alarm's texts attribute, a sparse array or a
+// struct keyed by language << 16 | text id, by language in the order the languages first
+// appear (s7commplus _alarm_texts).
+func alarmTextsOf(a alarmAttribute) []alarmTextsRaw {
+	type entry struct {
+		key  uint32
+		data []byte
+		ok   bool
+	}
+	var entries []entry
+	switch {
+	case a.value != nil && a.value.Kind == KindSparse:
+		for _, e := range a.value.Entries {
+			entries = append(entries, entry{e.Key, e.Value.Raw, isBlob(e.Value)})
+		}
+	case a.value == nil:
+		// A struct's dict has its struct id under key 0 first, which is no BLOB.
+		entries = append(entries, entry{0, nil, false})
+		for _, m := range a.members {
+			ok := m.value != nil && isBlob(*m.value)
+			var data []byte
+			if ok {
+				data = m.value.Raw
+			}
+			entries = append(entries, entry{m.key, data, ok})
+		}
+	}
+	// A repeated key keeps its first position and takes its last value.
+	var keys []uint32
+	last := map[uint32]entry{}
+	for _, e := range entries {
+		if _, seen := last[e.key]; !seen {
+			keys = append(keys, e.key)
+		}
+		last[e.key] = e
+	}
+	var out []alarmTextsRaw
+	index := map[uint32]int{}
+	for _, k := range keys {
+		e := last[k]
+		if !e.ok {
+			continue
+		}
+		language, id := k>>16, k&0xffff
+		i, seen := index[language]
+		if !seen {
+			i = len(out)
+			index[language] = i
+			out = append(out, alarmTextsRaw{language: language})
+		}
+		if 1 <= id && id <= 11 {
+			out[i].texts[id-1] = e.data
+		}
+	}
+	return out
+}
+
+// decodeAlarm reads an alarm object as s7commplus _alarm_from_object does. languages
+// filters the texts (nil: all).
+func decodeAlarm(items []Item, languages []uint32) (Alarm, error) {
+	r, err := alarmRecordOf(items)
+	var a Alarm
+	if err != nil {
+		return a, err
+	}
+	if r.cpuAlarmID.Sign() < 0 || !r.cpuAlarmID.IsUint64() {
+		return a, errors.New("alarm id is out of range")
+	}
+	a.CPUAlarmID = r.cpuAlarmID.Uint64()
+	for _, f := range []struct {
+		id  uint32
+		n   *big.Int
+		dst *int64
+	}{
+		{IDAlarmAllStatesInfo, r.allStatesInfo, &a.AllStatesInfo}, {IDAlarmDomain, r.domain, &a.Domain},
+		{IDAlarmMessageType, r.messageType, &a.MessageType}, {IDAlarmSequenceCounter, r.sequenceCounter, &a.SequenceCounter},
+	} {
+		if *f.dst, err = smallInt(f.n, f.id); err != nil {
+			return a, err
+		}
+	}
+	a.Name = pythonUTF8(r.name)
+	a.State = r.state
+	stamp := func(n *big.Int) *uint64 {
+		if n == nil || n.Sign() < 0 || !n.IsUint64() {
+			return nil
+		}
+		u := n.Uint64()
+		return &u
+	}
+	a.Timestamp, a.AcknowledgeTimestamp = stamp(r.timestamp), stamp(r.acknowledgeTimestamp)
+	a.HMIInfo = r.hmiInfo
+	a.AssociatedValues = make([][]byte, len(r.associated))
+	for i, v := range r.associated {
 		a.AssociatedValues[i] = v.Raw
 	}
 	a.Texts = map[uint32]AlarmTexts{}
-	if t, ok := attrs[IDAlarmTexts]; ok && t.value != nil && t.value.Kind == KindSparse && t.value.Datatype == TypeBlob {
-		grouped := map[uint32]map[uint32]string{}
-		var order []uint32
-		for _, e := range t.value.Entries {
-			language, textID := e.Key>>16, e.Key&0xffff
-			if languages != nil && !containsUint32(languages, language) {
-				continue
-			}
-			if _, ok := grouped[language]; !ok {
-				grouped[language] = map[uint32]string{}
-				order = append(order, language)
-			}
-			grouped[language][textID] = interpolateAssociatedValues(pythonUTF8(e.Value.Raw), associated)
+	for _, t := range r.texts {
+		if languages != nil && !containsUint32(languages, t.language) {
+			continue
 		}
-		for _, language := range order {
-			texts := grouped[language]
-			at := AlarmTexts{LanguageID: language, InfoText: texts[1], AlarmText: texts[2]}
-			for i := range at.AdditionalTexts {
-				at.AdditionalTexts[i] = texts[uint32(3+i)]
-			}
-			a.Texts[language] = at
+		text := func(i int) string { return interpolateAssociatedValues(pythonUTF8(t.texts[i]), r.associated) }
+		at := AlarmTexts{LanguageID: t.language, InfoText: text(0), AlarmText: text(1)}
+		for i := range at.AdditionalTexts {
+			at.AdditionalTexts[i] = text(2 + i)
 		}
+		a.Texts[t.language] = at
 	}
 	return a, nil
 }
