@@ -100,9 +100,12 @@ const (
 	IDDBValueActual              = 2550
 	IDBlockBlockNumber           = 2521
 	IDDBClass                    = 2574
-	IDControllerAreaValueActual  = 3736
-	IDDBAccessAreaBase           = 0x8a0e0000
-	LIDClassicBlob               = 3
+	// IDTechnologyObjectClass is the ClassId of a technology object's data block, such as
+	// a SpeedAxis (DB 333 of a CPU 1512SP F-1 PN FW V4.1.6; s7commplus Ids.TECHNOLOGY_OBJECT_CLASS_RID).
+	IDTechnologyObjectClass     = 4600
+	IDControllerAreaValueActual = 3736
+	IDDBAccessAreaBase          = 0x8a0e0000
+	LIDClassicBlob              = 3
 )
 
 // Controller memory areas, as access areas of a symbolic or absolute address.

@@ -33,10 +33,16 @@ type ProgramObject struct {
 	BlockNumber *uint32
 }
 
-// IsDataBlock reports whether the object is a data block: class DB and a RelationId in
-// the data block area.
+// IsDataBlock reports whether the object is a data block: class DB, or the class of a
+// technology object's DB, and a RelationId in the data block area.
 func (o ProgramObject) IsDataBlock() bool {
-	return o.ClassID == IDDBClass && o.RelationID>>16 == IDDBClassRelationArea
+	return isDataBlockClass(o.ClassID) && o.RelationID>>16 == IDDBClassRelationArea
+}
+
+// isDataBlockClass reports whether a ClassId is that of a data block: a DB, or a technology
+// object's DB (s7commplus ProgramObject.is_datablock).
+func isDataBlockClass(classID uint32) bool {
+	return classID == IDDBClass || classID == IDTechnologyObjectClass
 }
 
 // Number is the block number: BlockNumber when the controller sent it, else for a data

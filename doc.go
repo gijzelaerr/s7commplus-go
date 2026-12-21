@@ -30,7 +30,7 @@
 //
 // Tags are addressed by name, as TIA Portal shows them: [Client.ReadValue] and
 // [Client.WriteValue] convert leaves, structs and arrays to and from Go values, and
-// [Client.Symbols] lists every tag of every data block.
+// [Client.Symbols] lists every tag of every data block and of the process areas.
 //
 // # Subscriptions and alarms
 //

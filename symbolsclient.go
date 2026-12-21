@@ -44,8 +44,35 @@ type Symbol struct {
 // Address is the symbol's address for ReadMulti and WriteMulti.
 func (s Symbol) Address() Address { return Address{Area: s.Area, LIDs: s.LIDs} }
 
-// Symbols lists every leaf of every data block. A block whose LID 1 the PLC does not
-// give is left out, as s7commplus does.
+// ProcessArea is a controller area that browse() lists after the data blocks: its name,
+// its access area and the type-info id that describes its tags.
+type ProcessArea struct {
+	Name           string
+	Area, TypeInfo uint32
+}
+
+// ProcessAreas are the areas s7commplus browse() adds after the data blocks, with their
+// synthetic type-info ids (s7commplus typeinfo.PROCESS_AREAS).
+var ProcessAreas = []ProcessArea{
+	{"IArea", 80, 0x90010000},
+	{"QArea", 81, 0x90020000},
+	{"MArea", 82, 0x90030000},
+	{"S7Timers", 84, 0x90050000},
+	{"S7Counters", 83, 0x90060000},
+}
+
+func processArea(name string) (ProcessArea, bool) {
+	for _, a := range ProcessAreas {
+		if a.Name == name {
+			return a, true
+		}
+	}
+	return ProcessArea{}, false
+}
+
+// Symbols lists every leaf of every data block, then of the process areas (inputs,
+// outputs, markers, timers and counters), as s7commplus browse() does. A block whose LID 1
+// the PLC does not give is left out, as s7commplus does.
 func (c *Client) Symbols() (symbols []Symbol, err error) {
 	err = c.autoRetry(func() error { symbols, err = c.symbols(); return err })
 	return symbols, err
@@ -56,11 +83,7 @@ func (c *Client) symbols() ([]Symbol, error) {
 	if err != nil {
 		return nil, err
 	}
-	type root struct {
-		name         string
-		area, typeID uint32
-	}
-	var roots []root
+	var roots []symbolRoot
 	for _, b := range blocks {
 		if b.Number == 0 || b.RelationID == 0 {
 			continue
@@ -73,12 +96,27 @@ func (c *Client) symbols() ([]Symbol, error) {
 			continue
 		}
 		if id != 0 {
-			roots = append(roots, root{b.Name, b.RelationID, id})
+			roots = append(roots, symbolRoot{b.Name, b.RelationID, id})
 		}
 	}
 	types, err := c.TypeInformation()
 	if err != nil {
 		return nil, err
+	}
+	return symbolsOf(roots, types), nil
+}
+
+// symbolRoot is a data block or process area whose tags Symbols lists.
+type symbolRoot struct {
+	name         string
+	area, typeID uint32
+}
+
+// symbolsOf lists the leaves of each data block root, then of each process area.
+func symbolsOf(blocks []symbolRoot, types []TypeObject) []Symbol {
+	roots := append([]symbolRoot(nil), blocks...)
+	for _, a := range ProcessAreas {
+		roots = append(roots, symbolRoot{a.Name, a.Area, a.TypeInfo})
 	}
 	var out []Symbol
 	for _, r := range roots {
@@ -86,7 +124,7 @@ func (c *Client) symbols() ([]Symbol, error) {
 			out = append(out, Symbol{Name: r.name + leaf.Name, Area: r.area, LIDs: leaf.LIDs, SoftDatatype: leaf.SoftDatatype, StringLength: leaf.StringLength})
 		}
 	}
-	return out, nil
+	return out
 }
 
 func (c *Client) isClosed() bool {
@@ -100,7 +138,8 @@ func splitTag(tag string) (block, name string) {
 	return block, name
 }
 
-// ResolveTags returns the address of each tag name, Block.Member[index]..., in order.
+// ResolveTags returns the address of each tag name, Block.Member[index]..., in order. A
+// block name that names no data block may name a process area, such as MArea.Start.
 // The data-block list and the type information are read once, and each block's
 // type-info id once. An unknown block or name fails before anything is read.
 func (c *Client) ResolveTags(tags []string) ([]Address, error) {
@@ -124,6 +163,10 @@ func (c *Client) ResolveTags(tags []string) ([]Address, error) {
 			}
 		}
 		if !found {
+			if a, ok := processArea(block); ok {
+				roots[block] = root{a.Area, a.TypeInfo}
+				continue
+			}
 			return nil, fmt.Errorf("no data block %s", block)
 		}
 		id, err := c.TypeInfoID(area)

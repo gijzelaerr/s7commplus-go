@@ -60,7 +60,7 @@ type BlockProperties struct {
 // for a ClassId not seen for a block.
 func (p BlockProperties) BlockType() string {
 	switch p.ClassID {
-	case 2574:
+	case IDDBClass, IDTechnologyObjectClass:
 		return "DB"
 	case 2578:
 		return "FB"
@@ -74,7 +74,8 @@ func (p BlockProperties) BlockType() string {
 
 // DataBlockKind is the kind of a data block without an IdentES document, from its type
 // info (s7commplus _datablock_kind): "global" for a type info 0x9200 plus its own
-// number, "instance" in 0x9300, "udt" in 0x91FD or 0x91FF, else "unknown". It is "" for
+// number, "instance" in 0x9300 or 0x0205 (instance DBs of system FBs, such as the F-runtime's),
+// "udt" in 0x91FD or 0x91FF, "technology_object" in 0x0204, else "unknown". It is "" for
 // other blocks and for a data block with an IdentES document, whose zlib-compressed XML
 // decides its kind and is not read here.
 func (p BlockProperties) DataBlockKind() string {
@@ -88,10 +89,12 @@ func (p BlockProperties) DataBlockKind() string {
 	switch {
 	case rid>>16 == 0x9200 && p.Number != nil && *p.Number == uint64(rid&0xffff):
 		return "global"
-	case rid>>16 == 0x9300:
+	case rid>>16 == 0x9300 || rid>>16 == 0x0205:
 		return "instance"
 	case rid>>16 == 0x91FD || rid>>16 == 0x91FF:
 		return "udt"
+	case rid>>16 == 0x0204: // a SpeedAxis, the only technology object seen
+		return "technology_object"
 	}
 	return "unknown"
 }
@@ -234,7 +237,7 @@ type BlockDetails struct {
 	Author, Family, UserDefinedID, Version *string
 	// DataBlockType is the type attribute of a data block's DatablockType, as sent.
 	DataBlockType *string
-	// DataBlockKind is "global", "instance", "udt" or "unknown" for a data block, "" for
+	// DataBlockKind is "global", "instance", "udt", "technology_object" or "unknown" for a data block, "" for
 	// other blocks. Without a DatablockType type, the type info decides.
 	DataBlockKind string
 	// TypeName and TypeNumber name the FB of an instance DB or the UDT of a typed DB.
@@ -298,6 +301,8 @@ func blockDetails(p BlockProperties, root *xmlNode) BlockDetails {
 			d.DataBlockKind = "instance"
 		case t == "DBOfType" && ofType != nil && *ofType == "UDT":
 			d.DataBlockKind = "udt"
+		case t == "IDBofFBT" && ofType != nil && *ofType == "FBT":
+			d.DataBlockKind = "technology_object"
 		default:
 			d.DataBlockKind = "unknown"
 		}
