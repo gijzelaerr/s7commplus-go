@@ -206,3 +206,16 @@ func TestRequestsMatchPython(t *testing.T) {
 		t.Errorf("only %d request cases ran", seen)
 	}
 }
+
+// PLCSIM puts every reply's IntegrityId after the body; the emulator leads with it.
+func TestPlcsimResponseIntegrity(t *testing.T) {
+	for _, function := range []uint16{FunctionGetMultiVariables, FunctionSetMultiVariables, FunctionSetVariable,
+		FunctionCreateObject, FunctionDeleteObject, FunctionGetVarSubstreamed, FunctionExplore} {
+		if kind, fill := responseIntegrity(false, sessionkey.FamilyPlcsim, function); kind != integrityAfterBody || fill != 0 {
+			t.Errorf("function %04x: got %v/%d, want after the body", function, kind, fill)
+		}
+	}
+	if kind, _ := responseIntegrity(true, sessionkey.FamilyPlcsim, FunctionSetVariable); kind != integrityLeading {
+		t.Errorf("emulator PLCSIM SetVariable: got %v, want leading", kind)
+	}
+}

@@ -1,10 +1,10 @@
 // Package sessionkey implements the S7CommPlus V1 SessionKey handshake and the V1 password
-// legitimation for real S7-1200 and S7-1500 PLCs (key families 01 and 00).
+// legitimation for real S7-1200 and S7-1500 PLCs (key families 01 and 00) and S7-PLCSIM (03).
 //
 // It is a Go port of the s7commplus v1_session_key package, a port of the
 // legacy-challenge half of bonk-dev/HarpoS7 (MIT), itself a clean-room
 // re-implementation of the algorithm in Siemens' OMSp_core_managed.dll. See
-// LICENSE-HarpoS7. PLCSIM's family 03 is not supported.
+// LICENSE-HarpoS7. S7-PLCSIM's family 03 has its own blob (PlcsimBlob).
 package sessionkey
 
 import (
@@ -25,7 +25,7 @@ func PublicKey(fingerprint string) ([]byte, Family, error) {
 	if err != nil {
 		return nil, 0, fmt.Errorf("sessionkey: invalid family in fingerprint %q", fingerprint)
 	}
-	if Family(family) != FamilyS71500 && Family(family) != FamilyS71200 {
+	if Family(family) != FamilyS71500 && Family(family) != FamilyS71200 && Family(family) != FamilyPlcsim {
 		return nil, 0, fmt.Errorf("sessionkey: unsupported key family %02X in fingerprint %q", family, fingerprint)
 	}
 	key, ok := publicKeys[strings.ToUpper(fingerprint)]

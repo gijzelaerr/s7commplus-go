@@ -175,3 +175,41 @@ func TestLegitimationMatchesPython(t *testing.T) {
 		t.Errorf("%d cases", len(cases))
 	}
 }
+
+// Authenticate and SolveLegitimation with family 03 draw key1, key2, the IV and the
+// scalar in HarpoS7's order and give PlcsimBlob's and PlcsimLegitimation's answers.
+func TestPlcsimDispatch(t *testing.T) {
+	publicKey, family, err := PublicKey("03:09013727CCBFBF3C")
+	if err != nil || family != FamilyPlcsim || len(publicKey) != PlcsimPublicKeyLength {
+		t.Fatalf("PublicKey: %v %v %d", err, family, len(publicKey))
+	}
+	challenge := make([]byte, 20)
+	for i := range challenge {
+		challenge[i] = byte(i)
+	}
+	draws := make([]byte, 64+32)
+	for i := range draws {
+		draws[i] = byte(0x40 + i)
+	}
+	blob, key, err := Authenticate(challenge, publicKey, FamilyPlcsim, bytes.NewReader(draws))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantBlob, wantKey, err := PlcsimBlob(publicKey, challenge, draws[:24], draws[24:48], draws[48:64], draws[64:96])
+	if err != nil || !bytes.Equal(blob, wantBlob) || !bytes.Equal(key, wantKey) || len(blob) != PlcsimBlobLength {
+		t.Fatalf("Authenticate(PLCSIM) differs from PlcsimBlob: %v", err)
+	}
+	key1 := bytes.Repeat([]byte{7}, 24)
+	_, fixed, err := AuthenticateWithKey2(challenge, publicKey, FamilyPlcsim, key1, bytes.NewReader(draws))
+	if err != nil || !bytes.Equal(fixed, DeriveSessionKey(key1, challenge)) {
+		t.Fatalf("AuthenticateWithKey2(PLCSIM) does not fix key1: %v", err)
+	}
+	answer, err := SolveLegitimation(challenge, publicKey, FamilyPlcsim, key, "secret", bytes.NewReader(draws[:48]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := PlcsimLegitimation(publicKey, challenge, key, "secret", draws[:16], draws[16:48])
+	if err != nil || !bytes.Equal(answer, want) || len(answer) != PlcsimLegitimationLength {
+		t.Fatalf("SolveLegitimation(PLCSIM) differs from PlcsimLegitimation: %v", err)
+	}
+}
