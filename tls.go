@@ -196,7 +196,7 @@ func (c *Client) startTLS(host string) error {
 // before.
 func (c *Client) sendFrame(frame []byte) error {
 	if c.tls != nil {
-		_ = c.conn.conn.SetWriteDeadline(time.Now().Add(c.opts.Timeout))
+		_ = c.conn.conn.SetWriteDeadline(time.Now().Add(c.conn.writeTimeout()))
 		if _, err := c.tls.Write(frame); err != nil {
 			if errors.Is(err, ErrConnection) || errors.Is(err, ErrTimeout) {
 				return err

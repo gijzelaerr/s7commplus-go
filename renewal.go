@@ -102,7 +102,12 @@ func (c *Client) scheduleRenewal() {
 			return
 		}
 		if err := c.renewLocked(); err != nil {
+			// Whatever failed, no later renewal is scheduled: close the session so that
+			// callers see it end rather than keep a session whose key no longer renews.
 			c.renewErr = err
+			if c.conn != nil {
+				c.closeTransport()
+			}
 			return
 		}
 		c.scheduleRenewal()
