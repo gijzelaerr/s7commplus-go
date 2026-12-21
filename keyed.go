@@ -31,8 +31,9 @@ const (
 	integrityAfterBody
 )
 
-// responseIntegrity is s7commplus-lean responseIntegrity for key families 00 and 01:
-// where a controller, or the s7commplus emulator, puts a keyed reply's IntegrityId.
+// responseIntegrity is s7commplus-lean responseIntegrity: where a controller, or the
+// s7commplus emulator, puts a keyed reply's IntegrityId. PLCSIM puts it after the body of
+// every reply (s7commplus _integrity_id_follows_body).
 func responseIntegrity(emulator bool, family sessionkey.Family, function uint16) (replyIntegrity, int) {
 	s71200 := family == sessionkey.FamilyS71200
 	s71500 := family == sessionkey.FamilyS71500
@@ -53,6 +54,8 @@ func responseIntegrity(emulator bool, family sessionkey.Family, function uint16)
 		return integrityLeading, 0
 	}
 	switch {
+	case family == sessionkey.FamilyPlcsim:
+		return integrityAfterBody, 0
 	case function == FunctionGetMultiVariables:
 		return integrityTrailing, 4
 	case function == FunctionExplore:

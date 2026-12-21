@@ -316,7 +316,13 @@ func (s *session) encodeSessionSetup(securityKey []byte) pending {
 		r = vlq.AppendUint32(r, IDServerSessionVersion)
 		r = vlq.AppendUint32(r, 1)
 	}
-	r = append(r, stripPaomString(s.serverSessionVersion)...)
+	echo := s.serverSessionVersion
+	if securityKey != nil && s.family == sessionkey.FamilyPlcsim {
+		// PLCSIM refuses the later legitimation unless the echo carries the S7-1500
+		// values of elements 315-318.
+		echo = patchPlcsimServerSessionVersion(echo)
+	}
+	r = append(r, stripPaomString(echo)...)
 	r = append(r, 0x00)
 	r = encodeObjectQualifier(r, 0, s.version == VersionV1)
 	r = append(r, 0, 0, 0, 0)

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- V1 SessionKey sessions with S7-PLCSIM Advanced (key family 03), as s7commplus has them:
+  the 216-byte P-256 blob, the echoed ServerSessionVersion with the S7-1500's elements
+  315-318, no address-323 activation, every reply's IntegrityId after the body, the
+  284-byte legitimation answer, and no key renewal (`RenewSessionKey` refuses).
+  `sessionkey.Authenticate` and `SolveLegitimation` take `FamilyPlcsim`. Checked against
+  the s7commplus emulator; not yet run against PLCSIM itself.
 - Password legitimation picks the new exchange for every S7-1200 G2, not only the order numbers
   ending in `50-0XB0`: the CPU 1216C/1217C G2 (`51-0XB0`) and every SIPLUS G2 got none at V4.2,
   so no password was sent. SIPLUS RAIL (`6AG2 ...`) order numbers are read too, and a
