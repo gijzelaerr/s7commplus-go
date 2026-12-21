@@ -13,6 +13,9 @@ func TestDataBlockKind(t *testing.T) {
 		{BlockProperties{ClassID: 2574, Number: n(8), TypeInfoRID: r(0x92000007)}, "unknown"},
 		{BlockProperties{ClassID: 2574, TypeInfoRID: r(0x93000001)}, "instance"},
 		{BlockProperties{ClassID: 2574, TypeInfoRID: r(0x91FD0001)}, "udt"},
+		{BlockProperties{ClassID: 2574, TypeInfoRID: r(0x02050087)}, "instance"},
+		// The SpeedAxis of a CPU 1512SP F-1 PN FW V4.1.6: DB 333, ClassId 4600 (lab, 2026-12-17)
+		{BlockProperties{ClassID: 4600, Number: n(333), TypeInfoRID: r(0x02040035)}, "technology_object"},
 		{BlockProperties{ClassID: 2574}, "unknown"},
 		{BlockProperties{ClassID: 2574, HasIdentES: true}, ""},
 		{BlockProperties{ClassID: 2578}, ""},
@@ -48,5 +51,36 @@ func TestBlockOwnAttributes(t *testing.T) {
 	}
 	if _, err := DecodeBlockProperties(5, items); err == nil {
 		t.Error("a missing object decoded")
+	}
+}
+
+func TestTechnologyObjectIsADataBlock(t *testing.T) {
+	if got := (BlockProperties{ClassID: IDTechnologyObjectClass}).BlockType(); got != "DB" {
+		t.Errorf("block type %q", got)
+	}
+	doc, _ := parseXML(`<IdentES><DatablockType type="IDBofFBT" oftype="FBT" /></IdentES>`)
+	d := blockDetails(BlockProperties{ClassID: IDTechnologyObjectClass}, doc)
+	if d.DataBlockKind != "technology_object" || d.DataBlockType == nil || *d.DataBlockType != "IDBofFBT" {
+		t.Errorf("%+v", d)
+	}
+	o := ProgramObject{RelationID: 0x8A0E014D, ClassID: IDTechnologyObjectClass}
+	if n, ok := o.Number(); !o.IsDataBlock() || !ok || n != 333 {
+		t.Errorf("%+v is not DB 333", o)
+	}
+	if (ProgramObject{RelationID: 0x02040035, ClassID: IDTechnologyObjectClass}).IsDataBlock() {
+		t.Error("a technology object outside the DB area is a data block")
+	}
+	name := Value{Kind: KindScalar, Datatype: TypeWString, Raw: []byte("SpeedAxis_1")}
+	number := Value{Kind: KindScalar, Datatype: TypeUInt, Raw: []byte{0x01, 0x4D}}
+	items := []Item{
+		{Kind: ItemObjectStart, RelationID: IDNativeThePLCProgram},
+		{Kind: ItemObjectStart, RelationID: 0x8A0E014D, ClassID: IDTechnologyObjectClass},
+		{Kind: ItemAttribute, ID: IDObjectVariableTypeName, Value: name},
+		{Kind: ItemAttribute, ID: IDBlockBlockNumber, Value: number},
+		{Kind: ItemObjectEnd},
+		{Kind: ItemObjectEnd},
+	}
+	if got := collectDataBlocks(items); len(got) != 1 || got[0] != (DataBlock{0x8A0E014D, "SpeedAxis_1", 333}) {
+		t.Errorf("data blocks %+v", got)
 	}
 }

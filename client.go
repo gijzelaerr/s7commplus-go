@@ -943,7 +943,8 @@ func (c *Client) ListDataBlocks() ([]DataBlock, error) {
 	return collectDataBlocks(items), nil
 }
 
-// collectDataBlocks takes each data-block object (class 2574) with its own name and
+// collectDataBlocks takes each data-block object (class 2574, or 4600 for a technology
+// object's DB) with its own name and
 // number attributes: an instance data block holds nested objects with names of their
 // own (s7commplus-lean collectDataBlocks).
 func collectDataBlocks(items []Item) []DataBlock {
@@ -954,7 +955,7 @@ func collectDataBlocks(items []Item) []DataBlock {
 		switch it.Kind {
 		case ItemObjectStart:
 			depth++
-			if level < 0 && it.ClassID == IDDBClass {
+			if level < 0 && isDataBlockClass(it.ClassID) {
 				level = depth
 				cur = DataBlock{RelationID: it.RelationID}
 			}

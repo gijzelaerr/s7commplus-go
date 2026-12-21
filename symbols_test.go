@@ -97,3 +97,55 @@ func TestAccessIDs(t *testing.T) {
 		t.Errorf("positions %v", p)
 	}
 }
+
+func TestSymbolsListProcessAreasAfterTheDataBlocks(t *testing.T) {
+	raw, err := hex.DecodeString(typeInfoReply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	no := false
+	items, err := exploreItems(raw, &no, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	types := collectTypeObjects(items)
+	// The same members, standing in for the type object of the marker area
+	markers := types[0]
+	markers.RelationID = 0x90030000
+	types = append(types, markers)
+	symbols := symbolsOf([]symbolRoot{{"DB41", 0x8A0E0029, 0x92000029}}, types)
+	var lines []string
+	for _, s := range symbols {
+		lines = append(lines, fmt.Sprintf("%s %s %d", s.Name, AccessSequence(s.Area, s.LIDs), s.SoftDatatype))
+	}
+	half := len(lines) / 2
+	if len(lines) == 0 || len(lines)%2 != 0 || !strings.HasPrefix(lines[0], "DB41.") || !strings.HasPrefix(lines[half], "MArea.") {
+		t.Fatalf("symbols:\n%s", strings.Join(lines, "\n"))
+	}
+	all := strings.Join(lines, "\n")
+	if !strings.Contains(all, "\nMArea.vBool 52.9 1\n") {
+		t.Errorf("no marker tag in\n%s", all)
+	}
+}
+
+func TestProcessAreasMatchS7commplus(t *testing.T) {
+	// s7commplus typeinfo.PROCESS_AREAS
+	want := []ProcessArea{
+		{"IArea", 80, 0x90010000}, {"QArea", 81, 0x90020000}, {"MArea", 82, 0x90030000},
+		{"S7Timers", 84, 0x90050000}, {"S7Counters", 83, 0x90060000},
+	}
+	if fmt.Sprint(ProcessAreas) != fmt.Sprint(want) {
+		t.Errorf("%v", ProcessAreas)
+	}
+	for _, a := range want {
+		if processAreaNames[a.Area] != a.Name {
+			t.Errorf("comments name area %d %q, browse %q", a.Area, processAreaNames[a.Area], a.Name)
+		}
+	}
+	if a, ok := processArea("MArea"); !ok || a.Area != AreaMarkers {
+		t.Errorf("MArea: %v %v", a, ok)
+	}
+	if _, ok := processArea("DB1"); ok {
+		t.Error("DB1 is a process area")
+	}
+}
