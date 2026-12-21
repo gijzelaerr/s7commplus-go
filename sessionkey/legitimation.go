@@ -31,7 +31,12 @@ func writeFragmentMetadata(b []byte, index, length uint32) {
 // (the 20 bytes read from address 303 after the SessionKey setup) for a real PLC: a
 // second authenticator run keyed by the session key, with SHA-1 of the password and the
 // challenge as key2 (HarpoS7's LegitimateScheme).
+// For PLCSIM (family 03) it builds the 284-byte answer of PlcsimLegitimation, reading the
+// IV and the seed's scalar from random.
 func SolveLegitimation(challenge, publicKey []byte, family Family, sessionKey []byte, password string, random io.Reader) ([]byte, error) {
+	if family == FamilyPlcsim {
+		return solvePlcsimLegitimation(challenge, publicKey, sessionKey, password, random)
+	}
 	passwordHash := sha1.Sum([]byte(password))
 	challengeKey := DeriveLegitimationChallengeKey(sessionKey)
 	key2 := append(passwordHash[:], challenge[:20]...)

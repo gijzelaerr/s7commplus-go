@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"io"
 )
 
 // The V1 SessionKey handshake for S7-PLCSIM (key family 03): the 216-byte SecurityKey
@@ -259,4 +260,51 @@ func PlcsimLegitimation(publicKey, challenge, sessionKey []byte, password string
 	blob = append(blob, tag[:]...)
 	fragment(2, 0)
 	return blob, nil
+}
+
+// readScalar draws the seed's ephemeral P-256 scalar: 32 random big-endian bytes,
+// drawn again until they lie in 1..n-1 (s7commplus draws secrets.randbelow(n-1)+1).
+func readScalar(random io.Reader) ([]byte, error) {
+	for range 64 {
+		scalar := make([]byte, 32)
+		if _, err := io.ReadFull(random, scalar); err != nil {
+			return nil, err
+		}
+		if _, err := ecdh.P256().NewPrivateKey(scalar); err == nil {
+			return scalar, nil
+		}
+	}
+	return nil, errors.New("sessionkey: no valid P-256 scalar in 64 draws")
+}
+
+// authenticatePlcsim draws key1 (unless given), key2, the IV and the scalar, in
+// HarpoS7's order, and builds the PLCSIM blob.
+func authenticatePlcsim(challenge, publicKey, key1 []byte, random io.Reader) ([]byte, []byte, error) {
+	draws := make([]byte, 24+24+16)
+	if _, err := io.ReadFull(random, draws); err != nil {
+		return nil, nil, err
+	}
+	if key1 == nil {
+		key1 = draws[:24]
+	} else if len(key1) != 24 {
+		return nil, nil, errors.New("sessionkey: key1 must be 24 bytes")
+	}
+	scalar, err := readScalar(random)
+	if err != nil {
+		return nil, nil, err
+	}
+	return PlcsimBlob(publicKey, challenge, key1, draws[24:48], draws[48:64], scalar)
+}
+
+// solvePlcsimLegitimation draws the IV and the scalar and builds the PLCSIM answer.
+func solvePlcsimLegitimation(challenge, publicKey, sessionKey []byte, password string, random io.Reader) ([]byte, error) {
+	iv := make([]byte, 16)
+	if _, err := io.ReadFull(random, iv); err != nil {
+		return nil, err
+	}
+	scalar, err := readScalar(random)
+	if err != nil {
+		return nil, err
+	}
+	return PlcsimLegitimation(publicKey, challenge, sessionKey, password, iv, scalar)
 }

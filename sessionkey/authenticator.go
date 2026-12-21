@@ -116,10 +116,12 @@ func (a *authenticator) encryptFinalBlock(dst []byte) int {
 // Family is a public-key family a PLC advertises.
 type Family byte
 
-// The real-PLC families: HarpoS7's Family 0 algorithm serves both.
+// The key families: HarpoS7's Family 0 algorithm serves both real-PLC families;
+// S7-PLCSIM's family 03 has its own P-256 blob (PlcsimBlob).
 const (
 	FamilyS71500 Family = 0x00
 	FamilyS71200 Family = 0x01
+	FamilyPlcsim Family = 0x03
 )
 
 const (
@@ -153,12 +155,16 @@ func writeMetadata(blob, publicKey, symmetricKey []byte, family Family) {
 // Authenticate builds the 180-byte SecurityKeyEncryptedKey blob for a 20-byte challenge
 // and a 40-byte family 00 or 01 public key, and derives the 24-byte session key. It
 // reads key2, key1, the IV and the seed's entropy from random (crypto/rand.Reader in
-// use; fixed bytes in tests).
+// use; fixed bytes in tests). For PLCSIM (family 03, a 64-byte public key) it builds the
+// 216-byte blob of PlcsimBlob, reading key1, key2, the IV and the seed's scalar.
 func Authenticate(challenge, publicKey []byte, family Family, random io.Reader) (blob, sessionKey []byte, err error) {
 	return authenticate(challenge, publicKey, family, nil, random)
 }
 
 func authenticate(challenge, publicKey []byte, family Family, key2 []byte, random io.Reader) ([]byte, []byte, error) {
+	if family == FamilyPlcsim {
+		return authenticatePlcsim(challenge, publicKey, key2, random)
+	}
 	if family != FamilyS71500 && family != FamilyS71200 {
 		return nil, nil, fmt.Errorf("sessionkey: key family %02X is not supported", byte(family))
 	}
@@ -183,7 +189,8 @@ func authenticate(challenge, publicKey []byte, family Family, key2 []byte, rando
 }
 
 // AuthenticateWithKey2 is Authenticate with a given key2 instead of a random one, for
-// tests against an emulator that knows the session key.
+// tests against an emulator that knows the session key. With PLCSIM it fixes key1, the
+// draw its session key derives from.
 func AuthenticateWithKey2(challenge, publicKey []byte, family Family, key2 []byte, random io.Reader) ([]byte, []byte, error) {
 	if len(key2) != 24 {
 		return nil, nil, fmt.Errorf("sessionkey: key2 must be 24 bytes")

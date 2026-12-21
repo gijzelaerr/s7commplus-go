@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- V1 SessionKey sessions with S7-PLCSIM Advanced (key family 03), as s7commplus has them:
+  the 216-byte P-256 blob, the echoed ServerSessionVersion with the S7-1500's elements
+  315-318, no address-323 activation, every reply's IntegrityId after the body, the
+  284-byte legitimation answer, and no key renewal (`RenewSessionKey` refuses).
+  `sessionkey.Authenticate` and `SolveLegitimation` take `FamilyPlcsim`. Checked against
+  the s7commplus emulator; not yet run against PLCSIM itself.
 - A failed automatic SessionKey renewal now closes the session, as `RenewalError` documents;
   a failed challenge read left it open with no renewal scheduled (#21).
 - `Close` keeps its one-second budget for the DeleteObject and the COTP disconnect request

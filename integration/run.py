@@ -586,6 +586,48 @@ def key_probe_checks() -> None:
         stop_emulator(emulator)
 
 
+def plcsim_checks() -> None:
+    """S7-PLCSIM's key family 03: the P-256 blob is checked byte for byte against
+    s7commplus in sessionkey's tests; here the session runs against the emulator, which
+    holds the session key s7commplus derives from key1 = KEY2. Its family-03 replies lead
+    with the IntegrityId, as --emulator reads them; it does not lay out PLCSIM's write
+    replies, so multi-request writes are left out (as in s7commplus-rust)."""
+    global KEYED
+    KEYED = False
+    fingerprint = "03:09013727CCBFBF3C"
+    key = ("--test-key2", KEY2.hex())
+    for max_response_pdu in ([], ["8"]):
+        label = "PLCSIM family 03" + (", 8-byte fragments" if max_response_pdu else "")
+        print(f"emulator {label}")
+        emulator, port = start_emulator("--sessionkey", "--fingerprint", fingerprint, *max_response_pdu)
+        try:
+            info = cli(port, "session-info", flags=key)
+            expect(
+                info.returncode == 0 and f"session-key {fingerprint}" in info.stdout.splitlines(),
+                f"{label}: session-info: {info.stdout!r} {info.stderr!r}",
+            )
+            write = cli(port, "write", "7", "0", "0a0b0c0d", flags=key)
+            read = cli(port, "read", "7", "0", "4", flags=key)
+            expect(
+                write.returncode == 0 and read.stdout.strip() == "0a0b0c0d",
+                f"{label}: write and read back: {write.stderr!r} {read.stdout!r} {read.stderr!r}",
+            )
+            legitimated = cli(port, "read", "1", "2", "4", flags=key + ("--password", PASSWORD))
+            expect(
+                legitimated.returncode == 0 and legitimated.stdout.strip() == "02030405",
+                f"{label}: read after the 284-byte legitimation: {legitimated.stdout!r} {legitimated.stderr!r}",
+            )
+            renewed = cli(port, "read", "1", "0", "1", flags=key + ("--renew",))
+            expect(
+                renewed.returncode != 0 and "does not accept a session key renewal" in renewed.stderr,
+                f"{label}: no session key renewal: {renewed.stderr.strip()!r}",
+            )
+            wrong = cli(port, "read", "1", "0", "1", flags=("--test-key2", "00" * 24))
+            expect(wrong.returncode != 0, f"{label}: another session key fails: {wrong.stderr.strip()!r}")
+        finally:
+            stop_emulator(emulator)
+
+
 def main() -> None:
     subprocess.run(["go", "build", "-o", str(CLI), "./cmd/s7commplus-cli"], cwd=ROOT, check=True)
     run_checks(None)
@@ -594,6 +636,7 @@ def main() -> None:
     run_checks(8, sessionkey=True)
     run_family00_checks()
     key_probe_checks()
+    plcsim_checks()
     print("integration: all checks passed")
 
 

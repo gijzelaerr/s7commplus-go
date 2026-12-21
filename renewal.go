@@ -42,6 +42,10 @@ func (c *Client) renewLocked() error {
 	if c.s.sessionKey == nil {
 		return connectionError("renewal needs a V1 SessionKey session")
 	}
+	if !renewsSessionKey(c.s.family) {
+		// PLCSIM Advanced resets the connection on a new key (s7commplus#83).
+		return connectionError("S7-PLCSIM (key family 03) does not accept a session key renewal")
+	}
 	r, err := c.exchangeLocked(FunctionGetVarSubstreamed,
 		buildGetVarSubstreamedPayload(c.s.id, IDServerSessionRequest, false), 4, c.opts.RequestTimeout)
 	if err != nil {

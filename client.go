@@ -426,13 +426,14 @@ func (c *Client) readProtectionLevel() error {
 const sessionPreLegitimized = 17
 
 // activateAndLegitimate runs the steps after an accepted SessionKey setup: the
-// address-323 activation (not on an S7-1200, which resets the next CreateObject after it),
+// address-323 activation (only on an S7-1500: an S7-1200 and PLCSIM reset the next
+// CreateObject after it, s7commplus _sends_session_activation),
 // the password legitimation when there is a password and the session is not already
 // legitimized, and the S7-1200's IntegrityId skip (s7commplus
 // _skip_integrity_ids_after_legitimation).
 func (c *Client) activateAndLegitimate() error {
 	family := c.s.family
-	if family != sessionkey.FamilyS71200 {
+	if family == sessionkey.FamilyS71500 {
 		sequence := c.s.sequence
 		r, err := c.exchangeLocked(FunctionSetVariable, buildActivationPayload(c.s.id, sequence), 3, c.opts.RequestTimeout)
 		if err != nil && !errors.Is(err, errGenericErrorReply) {

@@ -8,8 +8,8 @@
 // # Connecting
 //
 // [Dial] or [DialHostPort] opens a session. Without [Options] it sets up a plain V1
-// session, or a V1 SessionKey session when the PLC asks for one (S7-1200 and S7-1500
-// without TLS; a PLC that does not name its public key gets each bundled key of its
+// session, or a V1 SessionKey session when the PLC asks for one (S7-1200, S7-1500 and
+// S7-PLCSIM Advanced without TLS; a PLC that does not name its public key gets each bundled key of its
 // family in turn, or Options.SessionKeyFingerprint):
 //
 //	client, err := s7commplus.DialHostPort(ctx, "192.168.0.1", 102, nil)
