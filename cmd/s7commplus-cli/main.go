@@ -508,7 +508,7 @@ func parseCommand(args []string) (command, error) {
 			items = append(items, s7.SubscriptionItemOf(address))
 		}
 		return func(c *s7.Client) error {
-			id, err := c.Subscribe(items, &s7.SubscribeOptions{Cycle: 20 * time.Millisecond})
+			id, err := c.Subscribe(items, &s7.SubscribeOptions{Cycle: 100 * time.Millisecond})
 			if err != nil {
 				return err
 			}
