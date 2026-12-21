@@ -149,3 +149,50 @@ func TestProcessAreasMatchS7commplus(t *testing.T) {
 		t.Error("DB1 is a process area")
 	}
 }
+
+func TestBrowsedTypesMatchS7commplus(t *testing.T) {
+	// s7commplus typeinfo.SUPPORTED_SOFTDATATYPES
+	want := map[byte]bool{}
+	for _, c := range []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 19, 20, 22, 40, 48, 49, 50, 51, 52, 53, 54, 55,
+		61, 62, 64, 65, 66, 128, 129, 130, 134, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156,
+		160, 161, 162, 163, 164, 168, 169, 170, 171, 173, 174, 175, 192, 193, 195, 196, 197, 200, 201, 208, 209, 210} {
+		want[c] = true
+	}
+	for c := 0; c < 256; c++ {
+		if IsBrowsedType(byte(c)) != want[byte(c)] {
+			t.Errorf("type %d: %v", c, IsBrowsedType(byte(c)))
+		}
+	}
+}
+
+func TestSymbolsLeaveOutAMultiFBMember(t *testing.T) {
+	// A technology object's DB holds a MultiFB (21) member, as the SpeedAxis of a CPU 1512SP
+	// F-1 PN FW V4.1.6 does (lab, 2026-12-21): s7commplus browse() does not list it.
+	raw, _ := hex.DecodeString(typeInfoReply)
+	no := false
+	items, err := exploreItems(raw, &no, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	types := collectTypeObjects(items)
+	db := types[0]
+	first := db.Vartypes[0]
+	header := append([]byte(nil), first.Header...)
+	header[0], header[1], header[2], header[3] = 0x63, 0, 0, 0 // LID 0x63
+	header[8] = 21
+	db.Vartypes = append(append([]VartypeElement(nil), db.Vartypes...), VartypeElement{header, first.OffsetInfo})
+	db.Varnames = append(append([][]byte(nil), db.Varnames...), []byte("axis"))
+	types[0] = db
+	found := false
+	for _, l := range Leaves(types, 0x92000029) {
+		found = found || l.Name == ".axis"
+	}
+	if !found {
+		t.Fatal("the test member is not a leaf")
+	}
+	for _, s := range symbolsOf([]symbolRoot{{"DB41", 0x8A0E0029, 0x92000029}}, types) {
+		if s.Name == "DB41.axis" || !IsBrowsedType(s.SoftDatatype) {
+			t.Errorf("%s of type %d listed", s.Name, s.SoftDatatype)
+		}
+	}
+}
