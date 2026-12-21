@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A failed automatic SessionKey renewal now closes the session, as `RenewalError` documents;
+  a failed challenge read left it open with no renewal scheduled (#21).
+- `Close` keeps its one-second budget for the DeleteObject and the COTP disconnect request
+  (or the transport timeout, if shorter), also over TLS; each write reset it to the full
+  transport timeout (#22).
 - Password legitimation picks the new exchange for every S7-1200 G2, not only the order numbers
   ending in `50-0XB0`: the CPU 1216C/1217C G2 (`51-0XB0`) and every SIPLUS G2 got none at V4.2,
   so no password was sent. SIPLUS RAIL (`6AG2 ...`) order numbers are read too, and a

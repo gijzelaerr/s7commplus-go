@@ -669,7 +669,7 @@ func (c *Client) Close() error {
 
 // deleteSessionLocked ends the session with a DeleteObject, best effort.
 func (c *Client) deleteSessionLocked() {
-	_ = c.conn.conn.SetWriteDeadline(time.Now().Add(time.Second))
+	c.conn.shuttingDown = true
 	_ = c.sendFrame(c.s.encodeDeleteSession())
 }
 

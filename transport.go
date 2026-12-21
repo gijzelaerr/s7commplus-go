@@ -20,6 +20,21 @@ type isoConn struct {
 	timeout   time.Duration
 	// peeked is a first byte waitIdle read ahead of readTPKT.
 	peeked []byte
+	// shuttingDown limits every later write to shutdownWriteBudget: the DeleteObject and
+	// the COTP disconnect request at close are best effort.
+	shuttingDown bool
+}
+
+// shutdownWriteBudget is the longest a best-effort write at close may block.
+const shutdownWriteBudget = time.Second
+
+// writeTimeout is the budget of the next write: the transport timeout, or at most
+// shutdownWriteBudget once the connection is shutting down.
+func (c *isoConn) writeTimeout() time.Duration {
+	if c.shuttingDown && (c.timeout <= 0 || c.timeout > shutdownWriteBudget) {
+		return shutdownWriteBudget
+	}
+	return c.timeout
 }
 
 const tpduSizeExponent = 0x0a // 1024 bytes, as s7commplus requests
@@ -88,7 +103,7 @@ func (c *isoConn) writeTPKT(payload []byte) error {
 	frame = append(frame, 3, 0)
 	frame = binary.BigEndian.AppendUint16(frame, uint16(len(payload)+4))
 	frame = append(frame, payload...)
-	_ = c.conn.SetWriteDeadline(time.Now().Add(c.timeout))
+	_ = c.conn.SetWriteDeadline(time.Now().Add(c.writeTimeout()))
 	if _, err := c.conn.Write(frame); err != nil {
 		return transportError("send", err)
 	}
@@ -163,7 +178,7 @@ func (c *isoConn) close() error {
 	dr := []byte{6, 0x80}
 	dr = binary.BigEndian.AppendUint16(dr, c.remoteRef)
 	dr = append(dr, 0, 1, 0, 0)
-	_ = c.conn.SetWriteDeadline(time.Now().Add(time.Second))
+	c.shuttingDown = true
 	_ = c.writeTPKT(dr)
 	return c.conn.Close()
 }
