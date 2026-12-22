@@ -585,6 +585,23 @@ def key_probe_checks() -> None:
     finally:
         stop_emulator(emulator)
 
+    # An S7-1200 on FW V4.0: no key id, and the key inside the blob signs the frames.
+    emulator, port = start_emulator("--sessionkey", "--fingerprint", family01, "--advertise", "none-s71200")
+    try:
+        info = cli(port, "session-info")
+        expect(
+            info.returncode == 0 and f"session-key {family01}" in info.stdout.splitlines(),
+            f"S7-1200 FW V4.0 without a key id: the client probes family 01: {info.stdout!r} {info.stderr!r}",
+        )
+        for flags in ((), ("--session-key-fingerprint", family01)):
+            read = cli(port, "read", "1", "2", "4", flags=flags)
+            expect(
+                read.returncode == 0 and read.stdout.strip() == "02030405",
+                f"S7-1200 FW V4.0 without a key id: read {flags}: {read.stdout!r} {read.stderr!r}",
+            )
+    finally:
+        stop_emulator(emulator)
+
 
 def plcsim_checks() -> None:
     """S7-PLCSIM's key family 03: the P-256 blob is checked byte for byte against

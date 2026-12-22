@@ -165,6 +165,15 @@ func authenticate(challenge, publicKey []byte, family Family, key2 []byte, rando
 	if family == FamilyPlcsim {
 		return authenticatePlcsim(challenge, publicKey, key2, random)
 	}
+	blob, key2, err := realPlcBlob(challenge, publicKey, family, key2, random)
+	if err != nil {
+		return nil, nil, err
+	}
+	return blob, DeriveSessionKey(key2, challenge), nil
+}
+
+// realPlcBlob builds the blob of a family 00 or 01 key and returns the key2 it carries.
+func realPlcBlob(challenge, publicKey []byte, family Family, key2 []byte, random io.Reader) ([]byte, []byte, error) {
 	if family != FamilyS71500 && family != FamilyS71200 {
 		return nil, nil, fmt.Errorf("sessionkey: key family %02X is not supported", byte(family))
 	}
@@ -185,7 +194,7 @@ func authenticate(challenge, publicKey []byte, family Family, key2 []byte, rando
 	offset += n
 	offset += a.encryptFullBlocks(blob[offset:], challenge)
 	a.encryptFinalBlock(blob[offset:])
-	return blob, DeriveSessionKey(a.key2, challenge), nil
+	return blob, a.key2[:24], nil
 }
 
 // AuthenticateWithKey2 is Authenticate with a given key2 instead of a random one, for
@@ -196,6 +205,16 @@ func AuthenticateWithKey2(challenge, publicKey []byte, family Family, key2 []byt
 		return nil, nil, fmt.Errorf("sessionkey: key2 must be 24 bytes")
 	}
 	return authenticate(challenge, publicKey, family, key2, random)
+}
+
+// AuthenticateBlobKey is Authenticate for a PLC that verifies frames with the key inside
+// the blob: the session key it returns is key2 itself. A CPU 1215C on FW V4.0 does. key2
+// is drawn from random when nil.
+func AuthenticateBlobKey(challenge, publicKey []byte, family Family, key2 []byte, random io.Reader) (blob, sessionKey []byte, err error) {
+	if key2 != nil && len(key2) != 24 {
+		return nil, nil, fmt.Errorf("sessionkey: key2 must be 24 bytes")
+	}
+	return realPlcBlob(challenge, publicKey, family, key2, random)
 }
 
 // DeriveSessionKey is HMAC-SHA256(key2[:24], Fingerprint(challenge) || challenge[2:18])[:24].

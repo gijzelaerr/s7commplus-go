@@ -32,6 +32,11 @@ type session struct {
 	// family and publicKey are the SessionKey's key family and the PLC public key.
 	family    sessionkey.Family
 	publicKey []byte
+	// blobKeySigns says that the key inside the SecurityKey blob signs the V3 frames,
+	// not the one derived from it: on an S7-1200 that names no public key. A CPU 1215C
+	// (6ES7 215-1HG40-0XB0) on FW V4.0 resets the connection on the derived key
+	// (gijzelaerr/s7commplus-python#335); the only CPU seen to do so.
+	blobKeySigns bool
 
 	createReturnValue    uint64
 	subscriptionID       uint32
@@ -324,7 +329,8 @@ func (s *session) encodeSessionSetup(securityKey []byte) pending {
 	}
 	r = append(r, stripPaomString(echo)...)
 	r = append(r, 0x00)
-	r = encodeObjectQualifier(r, 0, s.version == VersionV1)
+	// TIA Portal sends the V2 qualifier with blobKeySigns; that CPU is only tested with it.
+	r = encodeObjectQualifier(r, 0, s.version == VersionV1 && !(securityKey != nil && s.blobKeySigns))
 	r = append(r, 0, 0, 0, 0)
 	return pending{function: FunctionSetMultiVariables, sequence: seq, frame: encodeFrame(VersionV2, r)}
 }
