@@ -342,11 +342,7 @@ func (c *Client) setup(candidate string) error {
 			return errNoSessionKey(err.Error())
 		}
 		var blob []byte
-		if c.opts.TestKey2 != nil {
-			blob, sessionKey, err = sessionkey.AuthenticateWithKey2(c.s.challenge, publicKey, family, c.opts.TestKey2, rand.Reader)
-		} else {
-			blob, sessionKey, err = sessionkey.Authenticate(c.s.challenge, publicKey, family, rand.Reader)
-		}
+		blob, sessionKey, err = c.sessionKeyBlob(c.s.challenge, publicKey, family)
 		if err != nil {
 			return errNoSessionKey(err.Error())
 		}
@@ -1038,19 +1034,39 @@ func utf16BEReplace(b []byte) string {
 // string: "6ES7 51x-" or the SIPLUS "6AG1 51x-" (s7commplus _S7_1500_ORDER_NUMBER).
 var s71500OrderNumber = regexp.MustCompile(`(?:^|;)\s*(?:6ES7|6AG1) 51\d-`)
 
+// sessionKeyBlob builds the SecurityKey blob for a challenge and the key that signs the
+// session's frames: the one derived from the blob's key, or that key itself when
+// blobKeySigns is set.
+func (c *Client) sessionKeyBlob(challenge, publicKey []byte, family sessionkey.Family) (blob, sessionKey []byte, err error) {
+	switch {
+	case c.s.blobKeySigns:
+		return sessionkey.AuthenticateBlobKey(challenge, publicKey, family, c.opts.TestKey2, rand.Reader)
+	case c.opts.TestKey2 != nil:
+		return sessionkey.AuthenticateWithKey2(challenge, publicKey, family, c.opts.TestKey2, rand.Reader)
+	}
+	return sessionkey.Authenticate(challenge, publicKey, family, rand.Reader)
+}
+
 // chooseKey picks the public key for a V1 SessionKey session: the key id the PLC
 // advertised, else the candidate (Options.SessionKeyFingerprint or a probed key), which
 // must belong to the advertised family. A PLC that names only its family, or an S7-1500
 // that names none (a CPU 1512SP F-1 PN on FW V1.8.4 accepts the bundled family-00 key
-// TIA Portal V21 sends, capture of 2026-11-30), without a candidate sets probeFamily.
+// TIA Portal V21 sends, capture of 2026-11-30) or S7-1200 that names none (a CPU 1215C on
+// FW V4.0, which also needs blobKeySigns), without a candidate sets probeFamily.
 func (c *Client) chooseKey(candidate string) (string, error) {
 	advertised := c.s.fingerprint
+	c.s.blobKeySigns = false
 	if isKeyID(advertised) {
 		return advertised, nil
 	}
 	if advertised == "" {
-		if device, ok := SessionVersionString(c.s.serverSessionVersion); ok && s71500OrderNumber.MatchString(device) {
+		device, _ := SessionVersionString(c.s.serverSessionVersion)
+		switch {
+		case s71500OrderNumber.MatchString(device):
 			advertised = "00"
+		case s71200OrderNumber.MatchString(device):
+			advertised = "01"
+			c.s.blobKeySigns = true
 		}
 	}
 	switch {

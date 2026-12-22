@@ -7,9 +7,10 @@ fragments of at most that many bytes. With `--sessionkey`, it runs in V1 Session
 (integration/sessionkey_emulator.py) with a key of family 01, or of family 00 with
 `--family00` as well, or with the key `--fingerprint FP`. `--advertise family` names
 only the key family in the CreateObject reply, `--advertise none` no key at all, as an
-S7-1500 on FW V1.8 (CPU 1512SP F-1 PN) does.
+S7-1500 on FW V1.8 (CPU 1512SP F-1 PN) does, `--advertise none-s71200` as an S7-1200 on
+FW V4.0 (CPU 1215C) does.
 
-usage: emulator.py [--sessionkey [--family00 | --fingerprint FP] [--advertise family|none]] [MAX_RESPONSE_PDU]
+usage: emulator.py [--sessionkey [--family00 | --fingerprint FP] [--advertise family|none|none-s71200]] [MAX_RESPONSE_PDU]
 """
 
 import sys

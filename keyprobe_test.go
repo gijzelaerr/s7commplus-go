@@ -19,6 +19,7 @@ func TestChooseKey(t *testing.T) {
 	cases := []struct {
 		name, advertised, device, candidate string
 		want, probe, errPart                string
+		blobKey                             bool
 	}{
 		{name: "full key id wins", advertised: "01:BD426B091F08731A", candidate: "01:A95850575DF7B3DE", want: "01:BD426B091F08731A"},
 		{name: "family with candidate", advertised: "01", candidate: "01:A95850575DF7B3DE", want: "01:A95850575DF7B3DE"},
@@ -28,7 +29,10 @@ func TestChooseKey(t *testing.T) {
 		{name: "S7-1500 without key id", device: "1;6ES7 512-1SK01-0AB0 ;V1.8", probe: "00", errPart: "family 00"},
 		{name: "SIPLUS S7-1500 without key id", device: "1;6AG1 511-1AK02-2AB0 ;V2.9", probe: "00", errPart: "family 00"},
 		{name: "S7-1500 with candidate", device: "1;6ES7 512-1SK01-0AB0 ;V1.8", candidate: "00:181B7B0847D11694", want: "00:181B7B0847D11694"},
-		{name: "S7-1200 without key id", device: "1;6ES7 215-1AG40-0XB0 ;V4.2", errPart: "names no public key"},
+		{name: "S7-1200 without key id", device: "1;6ES7 215-1HG40-0XB0 ;V4.0", probe: "01", errPart: "family 01", blobKey: true},
+		{name: "S7-1200 with candidate", device: "1;6ES7 215-1HG40-0XB0 ;V4.0", candidate: "01:BD426B091F08731A", want: "01:BD426B091F08731A", blobKey: true},
+		{name: "S7-1200 with key id", advertised: "01:BD426B091F08731A", device: "1;6ES7 215-1AG40-0XB0 ;V4.2", want: "01:BD426B091F08731A"},
+		{name: "other device without key id", device: "1;6ES7 SIM-01200-VPLC ;V4.2", errPart: "names no public key"},
 		{name: "no key, candidate", candidate: "01:BD426B091F08731A", want: "01:BD426B091F08731A"},
 	}
 	for _, tc := range cases {
@@ -45,6 +49,9 @@ func TestChooseKey(t *testing.T) {
 				}
 			} else if err != nil || got != tc.want {
 				t.Fatalf("got %q, %v, want %q", got, err, tc.want)
+			}
+			if c.s.blobKeySigns != tc.blobKey {
+				t.Fatalf("blobKeySigns = %v, want %v", c.s.blobKeySigns, tc.blobKey)
 			}
 			if c.probeFamily != tc.probe {
 				t.Fatalf("probeFamily = %q, want %q", c.probeFamily, tc.probe)

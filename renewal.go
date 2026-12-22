@@ -1,7 +1,6 @@
 package s7commplus
 
 import (
-	"crypto/rand"
 	"fmt"
 	"sync"
 	"time"
@@ -58,12 +57,7 @@ func (c *Client) renewLocked() error {
 	if len(challenge) != 20 {
 		return protocolError("renewal challenge of %d bytes, expected 20", len(challenge))
 	}
-	var blob, newKey []byte
-	if c.opts.TestKey2 != nil {
-		blob, newKey, err = sessionkey.AuthenticateWithKey2(challenge, c.s.publicKey, c.s.family, c.opts.TestKey2, rand.Reader)
-	} else {
-		blob, newKey, err = sessionkey.Authenticate(challenge, c.s.publicKey, c.s.family, rand.Reader)
-	}
+	blob, newKey, err := c.sessionKeyBlob(challenge, c.s.publicKey, c.s.family)
 	if err != nil {
 		return err
 	}

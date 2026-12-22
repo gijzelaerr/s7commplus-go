@@ -89,13 +89,35 @@ class UnnamedKeyServer(SessionKeyServer):
         return reply.replace(attribute, b"")
 
 
+class BlobKeyServer(UnnamedKeyServer):
+    """An S7-1200 on FW V4.0 (CPU 1215C 6ES7 215-1HG40-0XB0): it sends a challenge but no public
+    key id, and verifies frames with the key inside the SecurityKey blob instead of the one
+    derived from it (gijzelaerr/s7commplus-python#335). It is only tested with the V2
+    ObjectQualifier in the session setup, so this emulator refuses the V1 one."""
+
+    @staticmethod
+    def _build_server_session_version_struct() -> bytes:
+        return SessionKeyServer._build_server_session_version_struct().replace(
+            b"1;6ES7 215-1AG40-0XB0 ;V4.2", b"1;6ES7 215-1HG40-0XB0 ;V4.0"
+        )
+
+    def _is_valid_session_key_setup(self, request_data: bytes) -> bool:
+        v2_qualifier = bytes.fromhex("896b0004") + bytes(6)
+        return request_data.endswith(v2_qualifier) and super()._is_valid_session_key_setup(request_data)
+
+
 def make_server(
     max_response_pdu: int | None = None, fingerprint: str = FINGERPRINT, advertise: str = "full"
 ) -> SessionKeyServer:
-    server_class = {"full": SessionKeyServer, "family": FamilyOnlyServer, "none": UnnamedKeyServer}[advertise]
+    server_class = {
+        "full": SessionKeyServer,
+        "family": FamilyOnlyServer,
+        "none": UnnamedKeyServer,
+        "none-s71200": BlobKeyServer,
+    }[advertise]
     return server_class(
         public_key_fingerprint=fingerprint,
         session_challenge=CHALLENGE,
-        session_key=SESSION_KEY,
+        session_key=KEY2 if server_class is BlobKeyServer else SESSION_KEY,
         max_response_pdu=max_response_pdu,
     )

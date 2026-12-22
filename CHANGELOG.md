@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- An S7-1200 that names no public key, as a CPU 1215C on FW V4.0 (6ES7 215-1HG40-0XB0) does, now
+  connects: the client tries the bundled S7-1200 keys and signs with the key inside the SecurityKey
+  blob, as s7commplus does (gijzelaerr/s7commplus-python#335). Checked against an emulator, not
+  yet on that CPU with this client.
 - V1 SessionKey sessions with S7-PLCSIM Advanced (key family 03), as s7commplus has them:
   the 216-byte P-256 blob, the echoed ServerSessionVersion with the S7-1500's elements
   315-318, no address-323 activation, every reply's IntegrityId after the body, the
