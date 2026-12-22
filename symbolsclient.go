@@ -112,7 +112,8 @@ type symbolRoot struct {
 	area, typeID uint32
 }
 
-// symbolsOf lists the leaves of each data block root, then of each process area.
+// symbolsOf lists the leaves of each data block root, then of each process area, that are
+// of a type s7commplus browse() lists.
 func symbolsOf(blocks []symbolRoot, types []TypeObject) []Symbol {
 	roots := append([]symbolRoot(nil), blocks...)
 	for _, a := range ProcessAreas {
@@ -121,6 +122,9 @@ func symbolsOf(blocks []symbolRoot, types []TypeObject) []Symbol {
 	var out []Symbol
 	for _, r := range roots {
 		for _, leaf := range Leaves(types, r.typeID) {
+			if !IsBrowsedType(leaf.SoftDatatype) {
+				continue
+			}
 			out = append(out, Symbol{Name: r.name + leaf.Name, Area: r.area, LIDs: leaf.LIDs, SoftDatatype: leaf.SoftDatatype, StringLength: leaf.StringLength})
 		}
 	}

@@ -166,6 +166,21 @@ func shapeOf(e VartypeElement) shape {
 	}
 }
 
+// IsBrowsedType reports whether Symbols lists a leaf of this software datatype as a
+// readable tag (s7commplus typeinfo.SUPPORTED_SOFTDATATYPES). Containers and markers, such
+// as a MultiFB (21) member that a technology object's DB holds, and leaves such as TIMER,
+// COUNTER or a BLOCK_* type are left out.
+func IsBrowsedType(softDatatype byte) bool {
+	switch c := softDatatype; {
+	case c >= 1 && c <= 14 && c != 13, c == 19, c == 20, c == 22, c == 40, c >= 48 && c <= 55,
+		c == 61, c == 62, c >= 64 && c <= 66, c >= 128 && c <= 130, c == 134, c >= 144 && c <= 156,
+		c >= 160 && c <= 164, c >= 168 && c <= 171, c >= 173 && c <= 175, c == 192, c == 193,
+		c >= 195 && c <= 197, c == 200, c == 201, c >= 208 && c <= 210:
+		return true
+	}
+	return false
+}
+
 // isBoolType: BOOL and BBOOL, whose multi-dimensional rows are padded to 8.
 func isBoolType(softDatatype byte) bool { return softDatatype == 1 || softDatatype == 40 }
 
