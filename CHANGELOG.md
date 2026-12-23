@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.0 (2026-12-23)
 
 - An S7-1200 that names no public key, as a CPU 1215C on FW V4.0 (6ES7 215-1HG40-0XB0) does, now
   connects: the client tries the bundled S7-1200 keys and signs with the key inside the SecurityKey
@@ -40,12 +40,20 @@
   - Device strings are trimmed like Python's `str.strip` (0x1c to 0x1f too).
 - `sessionkey.PlcsimBlob`, `sessionkey.PlcsimLegitimation` and `sessionkey.Gcm24Encrypt`:
   the S7-PLCSIM (key family 03) SessionKey blob and legitimation answer, checked byte for
-  byte against s7commplus. The client does not use them yet.
+  byte against s7commplus.
 - `Options.Timeout` now bounds each step of the session setup (connect, TLS handshake,
   each setup reply) instead of the whole setup. A CPU 1211C FW V4.7 with TLS and a
   login needs about 6 s for the whole setup, so the 5 s default timed out about half the
   time there.
 - `s7commplus-cli --timeout SECONDS` sets it.
+- `Symbols`, `ListDataBlocks` and `ProgramObjects`' `IsDataBlock` include technology-object
+  data blocks (ClassId 4600), such as a SpeedAxis (#26). New: `IDTechnologyObjectClass`, and
+  the block kind `technology_object`.
+- `Symbols` also lists the process areas (inputs, outputs, markers, timers and counters), and
+  `ReadTag`, `ReadTags` and `WriteTags` accept their names (#27). It lists only the tag types
+  s7commplus `browse()` lists. New: `ProcessArea`, `ProcessAreas`, `IsBrowsedType`.
+- `s7commplus-cli subscribe` asks for a 100 ms cycle; real CPUs refused its 20 ms.
+- The conformance corpus is that of s7commplus-lean v0.3.0.
 
 ## v0.1.0 (2026-12-15)
 
