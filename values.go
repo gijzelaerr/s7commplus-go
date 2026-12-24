@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1092,31 +1093,39 @@ type valuePlan struct {
 	leaves []Symbol
 }
 
-func (c *Client) planValues(names []string) ([]valuePlan, error) {
-	symbols, err := c.symbols()
+func (c *Client) planValues(names []string, write bool) ([]valuePlan, error) {
+	plans := make([]valuePlan, len(names))
+	match := func(r *tagRoot) bool {
+		return slices.ContainsFunc(names, func(name string) bool { return inRoot(name, r.name) })
+	}
+	err := c.withTags(write, match, func(t *tagCatalog, roots []*tagRoot) error {
+		for i, name := range names {
+			plans[i] = valuePlan{name: name}
+			for _, r := range roots {
+				if !inRoot(name, r.name) {
+					continue
+				}
+				for _, s := range t.symbolsOf(r) {
+					if s.Name == name {
+						plans[i].leaf, plans[i].leaves = true, []Symbol{s}
+						break
+					}
+					if isMember(name, s.Name) {
+						plans[i].leaves = append(plans[i].leaves, s)
+					}
+				}
+				if plans[i].leaf {
+					break
+				}
+			}
+			if len(plans[i].leaves) == 0 {
+				return fmt.Errorf("s7commplus: %q is neither a tag nor a struct or array of the PLC program", name)
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	plans := make([]valuePlan, len(names))
-	for i, name := range names {
-		plans[i].name = name
-		for _, s := range symbols {
-			if s.Name == name {
-				plans[i].leaf, plans[i].leaves = true, []Symbol{s}
-				break
-			}
-		}
-		if plans[i].leaf {
-			continue
-		}
-		for _, s := range symbols {
-			if isMember(name, s.Name) {
-				plans[i].leaves = append(plans[i].leaves, s)
-			}
-		}
-		if len(plans[i].leaves) == 0 {
-			return nil, fmt.Errorf("s7commplus: %q is neither a tag nor a struct or array of the PLC program", name)
-		}
 	}
 	return plans, nil
 }
@@ -1131,7 +1140,7 @@ func (c *Client) ReadValues(names []string) (values []any, err error) {
 }
 
 func (c *Client) readValues(names []string) ([]any, error) {
-	plans, err := c.planValues(names)
+	plans, err := c.planValues(names, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1188,7 +1197,7 @@ func (c *Client) WriteValues(values map[string]any) error {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	plans, err := c.planValues(names)
+	plans, err := c.planValues(names, true)
 	if err != nil {
 		return err
 	}

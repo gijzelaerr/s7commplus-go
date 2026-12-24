@@ -6,6 +6,11 @@
   wait, and `Close` ends them with `ErrConnection`.
 - Errors wrap their cause: `errors.Is(err, context.Canceled)`, `errors.Is(err, io.EOF)` and
   `errors.As` with `*net.OpError` or the `crypto/x509` errors now work.
+- Reads and writes by name keep the data-block list and the type information instead of reading
+  all of it again on every call, which took seconds on a real PLC. The client compares the named
+  blocks with the PLC program before every write, before a read when the last comparison is older
+  than `Options.TagCheckInterval` (10 seconds by default), and after a reconnect.
+  `RefreshTagCatalog` reads everything again.
 - A built test program of 4 MB is no longer part of the module.
 
 ## v0.2.0 (2026-12-23)

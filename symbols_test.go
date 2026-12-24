@@ -113,7 +113,7 @@ func TestSymbolsListProcessAreasAfterTheDataBlocks(t *testing.T) {
 	markers := types[0]
 	markers.RelationID = 0x90030000
 	types = append(types, markers)
-	symbols := symbolsOf([]symbolRoot{{"DB41", 0x8A0E0029, 0x92000029}}, types)
+	symbols := append(rootSymbols("DB41", 0x8A0E0029, 0x92000029, types), rootSymbols("MArea", 82, 0x90030000, types)...)
 	var lines []string
 	for _, s := range symbols {
 		lines = append(lines, fmt.Sprintf("%s %s %d", s.Name, AccessSequence(s.Area, s.LIDs), s.SoftDatatype))
@@ -141,12 +141,6 @@ func TestProcessAreasMatchS7commplus(t *testing.T) {
 		if processAreaNames[a.Area] != a.Name {
 			t.Errorf("comments name area %d %q, browse %q", a.Area, processAreaNames[a.Area], a.Name)
 		}
-	}
-	if a, ok := processArea("MArea"); !ok || a.Area != AreaMarkers {
-		t.Errorf("MArea: %v %v", a, ok)
-	}
-	if _, ok := processArea("DB1"); ok {
-		t.Error("DB1 is a process area")
 	}
 }
 
@@ -190,7 +184,7 @@ func TestSymbolsLeaveOutAMultiFBMember(t *testing.T) {
 	if !found {
 		t.Fatal("the test member is not a leaf")
 	}
-	for _, s := range symbolsOf([]symbolRoot{{"DB41", 0x8A0E0029, 0x92000029}}, types) {
+	for _, s := range rootSymbols("DB41", 0x8A0E0029, 0x92000029, types) {
 		if s.Name == "DB41.axis" || !IsBrowsedType(s.SoftDatatype) {
 			t.Errorf("%s of type %d listed", s.Name, s.SoftDatatype)
 		}

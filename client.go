@@ -72,6 +72,13 @@ type Options struct {
 	// AutoReconnectMinInterval is the least time between two automatic reconnects, so
 	// that a PLC that drops every session is not flooded. Default 1 s.
 	AutoReconnectMinInterval time.Duration
+	// TagCheckInterval bounds how old the kept tag names may be. The client reads the
+	// data-block list and the type information once and resolves names from them. Before a
+	// read by name it compares the named blocks with the PLC program if that was last done
+	// longer ago than this, or on an earlier session; before a write by name it always does. Zero means
+	// DefaultTagCheckInterval; a negative value turns the comparisons off, for reads and
+	// writes, so that only RefreshTagCatalog notices a new program.
+	TagCheckInterval time.Duration
 	// SessionKeyRenewal is how often a V1 SessionKey session of an S7-1200 or S7-1500
 	// renews its key; zero means DefaultSessionKeyRenewal, a negative value turns the
 	// renewal off (the PLC then ends the session when the key expires).
@@ -99,6 +106,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.AutoReconnectMinInterval <= 0 {
 		o.AutoReconnectMinInterval = time.Second
+	}
+	if o.TagCheckInterval == 0 {
+		o.TagCheckInterval = DefaultTagCheckInterval
 	}
 	if o.Limits == (Limits{}) {
 		o.Limits = DefaultLimits
@@ -162,6 +172,8 @@ type Client struct {
 	generation        uint64
 	lastAutoReconnect time.Time
 	autoReconnect     bool
+	// tags has its own lock, taken before mu.
+	tags tagCatalog
 	// userClosed: Close was called, so nothing reconnects automatically.
 	userClosed bool
 
