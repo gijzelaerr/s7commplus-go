@@ -23,6 +23,11 @@ func (c *Client) TypeInfoID(area uint32) (uint32, error) {
 	if err != nil {
 		return 0, err
 	}
+	return typeIDOf(area, v)
+}
+
+// typeIDOf is the type-info id in the value of an access area's LID 1.
+func typeIDOf(area uint32, v Value) (uint32, error) {
 	id, ok := v.Uint()
 	if v.Kind != KindScalar || v.Datatype != TypeRID || !ok {
 		return 0, fmt.Errorf("%w: LID 1 of access area %d is not a RID", ErrProtocol, area)
@@ -61,72 +66,38 @@ var ProcessAreas = []ProcessArea{
 	{"S7Counters", 83, 0x90060000},
 }
 
-func processArea(name string) (ProcessArea, bool) {
-	for _, a := range ProcessAreas {
-		if a.Name == name {
-			return a, true
-		}
-	}
-	return ProcessArea{}, false
-}
-
 // Symbols lists every leaf of every data block, then of the process areas (inputs,
 // outputs, markers, timers and counters), as s7commplus browse() does. A block whose LID 1
-// the PLC does not give is left out, as s7commplus does.
+// the PLC does not give is left out, as s7commplus does. It always asks the PLC.
 func (c *Client) Symbols() (symbols []Symbol, err error) {
 	err = c.autoRetry(func() error { symbols, err = c.symbols(); return err })
 	return symbols, err
 }
 
 func (c *Client) symbols() ([]Symbol, error) {
-	blocks, err := c.ListDataBlocks()
+	t, src := &c.tags, clientTags{c}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.loaded = false
+	roots, _, err := t.use(src, c.ConnectionGeneration(), 0, func(*tagRoot) bool { return true })
 	if err != nil {
 		return nil, err
-	}
-	var roots []symbolRoot
-	for _, b := range blocks {
-		if b.Number == 0 || b.RelationID == 0 {
-			continue
-		}
-		id, err := c.TypeInfoID(b.RelationID)
-		if err != nil {
-			if c.isClosed() {
-				return nil, err
-			}
-			continue
-		}
-		if id != 0 {
-			roots = append(roots, symbolRoot{b.Name, b.RelationID, id})
-		}
-	}
-	types, err := c.TypeInformation()
-	if err != nil {
-		return nil, err
-	}
-	return symbolsOf(roots, types), nil
-}
-
-// symbolRoot is a data block or process area whose tags Symbols lists.
-type symbolRoot struct {
-	name         string
-	area, typeID uint32
-}
-
-// symbolsOf lists the leaves of each data block root, then of each process area, that are
-// of a type s7commplus browse() lists.
-func symbolsOf(blocks []symbolRoot, types []TypeObject) []Symbol {
-	roots := append([]symbolRoot(nil), blocks...)
-	for _, a := range ProcessAreas {
-		roots = append(roots, symbolRoot{a.Name, a.Area, a.TypeInfo})
 	}
 	var out []Symbol
 	for _, r := range roots {
-		for _, leaf := range Leaves(types, r.typeID) {
-			if !IsBrowsedType(leaf.SoftDatatype) {
-				continue
-			}
-			out = append(out, Symbol{Name: r.name + leaf.Name, Area: r.area, LIDs: leaf.LIDs, SoftDatatype: leaf.SoftDatatype, StringLength: leaf.StringLength})
+		out = append(out, t.symbolsOf(r)...)
+	}
+	return out, nil
+}
+
+// rootSymbols lists the leaves of a root that are of a type s7commplus browse() lists.
+func rootSymbols(name string, area, typeID uint32, types []TypeObject) []Symbol {
+	var out []Symbol
+	for _, leaf := range Leaves(types, typeID) {
+		if !IsBrowsedType(leaf.SoftDatatype) {
+			continue
 		}
+		out = append(out, Symbol{Name: name + leaf.Name, Area: area, LIDs: leaf.LIDs, SoftDatatype: leaf.SoftDatatype, StringLength: leaf.StringLength})
 	}
 	return out
 }
@@ -143,61 +114,55 @@ func splitTag(tag string) (block, name string) {
 }
 
 // ResolveTags returns the address of each tag name, Block.Member[index]..., in order. A
-// block name that names no data block may name a process area, such as MArea.Start.
-// The data-block list and the type information are read once, and each block's
-// type-info id once. An unknown block or name fails before anything is read.
-func (c *Client) ResolveTags(tags []string) ([]Address, error) {
-	blocks, err := c.ListDataBlocks()
-	if err != nil {
-		return nil, err
-	}
-	type root struct{ area, typeID uint32 }
-	roots := map[string]root{}
+// block name that names no data block may name a process area, such as MArea.Start. An
+// unknown block or name fails before anything is read.
+//
+// The data-block list and the type information are read once and kept; see
+// Options.TagCheckInterval. An address is only good for the program it was resolved in:
+// resolve again after a download.
+func (c *Client) ResolveTags(tags []string) ([]Address, error) { return c.resolveTags(tags, false) }
+
+func (c *Client) resolveTags(tags []string, write bool) ([]Address, error) {
+	named := map[string]bool{}
 	for _, tag := range tags {
 		block, _ := splitTag(tag)
-		if _, ok := roots[block]; ok {
-			continue
-		}
-		var area uint32
-		found := false
-		for _, b := range blocks {
-			if b.Name == block {
-				area, found = b.RelationID, true
-				break
-			}
-		}
-		if !found {
-			if a, ok := processArea(block); ok {
-				roots[block] = root{a.Area, a.TypeInfo}
-				continue
-			}
-			return nil, fmt.Errorf("no data block %s", block)
-		}
-		id, err := c.TypeInfoID(area)
-		if err != nil {
-			return nil, err
-		}
-		roots[block] = root{area, id}
-	}
-	types, err := c.TypeInformation()
-	if err != nil {
-		return nil, err
+		named[block] = true
 	}
 	out := make([]Address, len(tags))
-	for i, tag := range tags {
-		block, name := splitTag(tag)
-		r := roots[block]
-		lids, err := ResolveName(types, r.typeID, name)
-		if err != nil {
-			return nil, err
+	match := func(r *tagRoot) bool { return named[r.name] }
+	err := c.withTags(write, match, func(t *tagCatalog, roots []*tagRoot) error {
+		byName := map[string]*tagRoot{}
+		for _, r := range roots {
+			if byName[r.name] == nil {
+				byName[r.name] = r
+			}
 		}
-		out[i] = Address{Area: r.area, LIDs: lids}
+		for i, tag := range tags {
+			block, name := splitTag(tag)
+			r := byName[block]
+			if r == nil {
+				return fmt.Errorf("no data block %s", block)
+			}
+			if !r.known {
+				return r.err
+			}
+			lids, err := ResolveName(t.types, r.typeID, name)
+			if err != nil {
+				return err
+			}
+			out[i] = Address{Area: r.area, LIDs: lids}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
 
 // ReadTag reads a tag by name, Block.Member[index]...: the block's type information
-// gives the LID path, then a symbolic read.
+// gives the LID path, then a symbolic read. See Options.TagCheckInterval for how the name
+// is resolved.
 func (c *Client) ReadTag(tag string) (v Value, err error) {
 	err = c.autoRetry(func() error {
 		addresses, err := c.ResolveTags([]string{tag})
@@ -230,7 +195,7 @@ func (c *Client) WriteTags(tags []string, values []Value) error {
 	if len(tags) != len(values) {
 		return fmt.Errorf("%d tags and %d values", len(tags), len(values))
 	}
-	addresses, err := c.ResolveTags(tags)
+	addresses, err := c.resolveTags(tags, true)
 	if err != nil {
 		return err
 	}
