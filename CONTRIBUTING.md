@@ -50,6 +50,17 @@ A scheduled workflow opens a pull request when the corpus changes. A protocol bu
 fixed by adding a corpus case in s7commplus-lean first, so that it fails here and in
 every other implementation until each is fixed.
 
+## Stress test
+
+`integration/stress.py` puts the client behind a proxy that delays, drops, repeats and damages the replies of the
+s7commplus emulator, and checks that it never hangs, crashes or returns data of the wrong size, and that it recovers
+(CI runs it once a week, not on pull requests). `--session` is `plain`, `sessionkey` or `tls`:
+
+```console
+go build -race -o bin/stress ./internal/stress
+python integration/stress.py --session tls -- bin/stress
+```
+
 ## Releases
 
 A release is a `vX.Y.Z` tag on `main`; the Go module proxy and pkg.go.dev pick it up.
