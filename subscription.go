@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"runtime"
 	"time"
 
 	"github.com/gijzelaerr/s7commplus-go/vlq"
@@ -286,81 +287,121 @@ func (c *Client) sendCredit(id uint32, limit int) error {
 // session, waiting up to timeout (0: the request timeout). Notifications that arrived
 // while waiting for replies come first. A wait that ends before any byte of a
 // notification arrived fails with ErrTimeout and leaves the session open. Credits are
-// replenished as the PLC uses them up, as s7commplus does.
-func (c *Client) ReceiveNotification(timeout time.Duration) (Notification, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if timeout <= 0 {
-		timeout = c.opts.RequestTimeout
-	}
-	deadline := time.Now().Add(timeout)
-	for {
-		if message, ok := c.takeNotification(func(id uint32) bool { return c.subscriptions[id] != nil }); ok {
-			n, _, err := DecodeNotification(message)
-			if err != nil {
-				return Notification{}, fmt.Errorf("notification: %w", err)
+// replenished as the PLC uses them up, as s7commplus does. Other methods can be called
+// while it waits; Close ends the wait with ErrConnection.
+func (c *Client) ReceiveNotification(timeout time.Duration) (n Notification, err error) {
+	err = c.nextNotification(timeout, func() (bool, error) {
+		for {
+			message, ok := c.takeNotification(func(id uint32) bool { return c.subscriptions[id] != nil })
+			if !ok {
+				return false, nil
 			}
-			state := c.subscriptions[n.SubscriptionID]
-			if n.ChangeCounter != state.changeCounter {
+			decoded, _, err := DecodeNotification(message)
+			if err != nil {
+				return false, fmt.Errorf("notification: %w", err)
+			}
+			state := c.subscriptions[decoded.SubscriptionID]
+			if decoded.ChangeCounter != state.changeCounter {
 				continue // one from before a re-subscription
 			}
+			n = decoded
 			if state.creditLimit > 0 && state.creditStep > 0 && int(n.CreditTick) >= state.nextCreditLimit-1 {
 				state.nextCreditLimit = (state.nextCreditLimit + state.creditStep) % 255
 				if state.nextCreditLimit == 0 {
 					state.nextCreditLimit = state.creditStep
 				}
 				if err := c.sendCredit(n.SubscriptionID, state.nextCreditLimit); err != nil {
-					return n, err
+					return true, err
 				}
 			}
-			return n, nil
+			return true, nil
+		}
+	})
+	return n, err
+}
+
+// notificationPoll is how long a wait for a notification holds the client's lock at a
+// time, and so the longest it delays another method.
+const notificationPoll = 20 * time.Millisecond
+
+// nextNotification calls take, with the lock held, until it finds a notification or
+// timeout passes, and reads what arrives in between.
+func (c *Client) nextNotification(timeout time.Duration, take func() (bool, error)) error {
+	if timeout <= 0 {
+		timeout = c.opts.RequestTimeout
+	}
+	deadline := time.Now().Add(timeout)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	generation := c.generation
+	for {
+		if found, err := take(); found || err != nil {
+			return err
 		}
 		if c.closed || c.conn == nil {
-			return Notification{}, connectionError("not connected")
+			return connectionError("not connected")
 		}
-		if err := c.awaitNotification(deadline); err != nil {
-			return Notification{}, err
+		if c.generation != generation {
+			return connectionError("the client reconnected during the wait; its subscriptions ended")
+		}
+		slice := time.Now().Add(notificationPoll)
+		if slice.After(deadline) {
+			slice = deadline
+		}
+		arrived, err := c.awaitNotification(slice)
+		if err != nil {
+			return err
+		}
+		if !arrived {
+			if !time.Now().Before(deadline) {
+				return timeoutError("no notification within the timeout")
+			}
+			// Let a waiting method have the lock.
+			c.mu.Unlock()
+			runtime.Gosched()
+			c.mu.Lock()
 		}
 	}
 }
 
 // awaitNotification reads the next message when no request is outstanding and queues a
-// notification; SystemEvents are checked and skipped.
-func (c *Client) awaitNotification(deadline time.Time) error {
+// notification; SystemEvents are checked and skipped. It returns false if nothing began
+// to arrive until idle.
+func (c *Client) awaitNotification(idle time.Time) (bool, error) {
 	if len(c.stream.buf) == 0 && (c.cotp == nil || len(c.cotp.pending) == 0) {
 		// Nothing buffered: a timeout before the first byte leaves the stream (and a TLS
 		// session, which a timed-out read would break) intact.
-		if err := c.conn.waitIdle(deadline); err != nil {
+		if err := c.conn.waitIdle(idle); err != nil {
 			if errors.Is(err, ErrTimeout) {
-				return timeoutError("no notification within the timeout")
+				return false, nil
 			}
 			c.closeTransport()
-			return err
+			return false, err
 		}
 	}
-	version, message, err := c.stream.next(deadline, c.fragments())
+	version, message, err := c.stream.next(time.Now().Add(c.opts.RequestTimeout), c.fragments())
 	if err != nil {
 		c.closeTransport()
-		return err
+		return false, err
 	}
 	if version == VersionSystemEvent {
 		if err := checkSystemEvent(message); err != nil {
 			c.closeTransport()
-			return err
+			return false, err
 		}
-		return nil
+		return true, nil
 	}
 	if len(message) > 0 && (message[0] == OpcodeResponse || message[0] == OpcodeResponse2) {
-		return nil // a late reply, such as one to a credit update, which needs none
+		return true, nil // a late reply, such as one to a credit update, which needs none
 	}
 	if len(message) == 0 || message[0] != OpcodeNotification {
 		c.closeTransport()
-		return protocolError("unexpected message while waiting for a notification")
+		return false, protocolError("unexpected message while waiting for a notification")
 	}
 	if len(c.notifications) < maxQueuedNotifications {
 		c.notifications = append(c.notifications, message)
 	}
-	return nil
+	return true, nil
 }
 
 // Resubscribe recreates the data subscriptions that were live when the session was
