@@ -261,8 +261,9 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
                 api.returncode == 0
                 and "--- PASS: TestEmulatorReconnect" in api.stdout
                 and "--- PASS: TestEmulatorAutoReconnect" in api.stdout
+                and "--- PASS: TestEmulatorNotificationWait" in api.stdout
                 and "--- PASS: TestEmulatorSlowSetup" in api.stdout,
-                f"Reconnect, Resubscribe, auto-reconnect and a slow setup against the emulator: {api.stdout[-800:]}{api.stderr[-500:]}",
+                f"Reconnect, Resubscribe, auto-reconnect, reads during a wait and a slow setup against the emulator: {api.stdout[-800:]}{api.stderr[-500:]}",
             )
         device_checks(port, sessionkey)
         if not sessionkey:

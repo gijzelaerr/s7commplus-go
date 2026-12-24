@@ -171,9 +171,9 @@ func (c *Client) startTLS(host string) error {
 		}
 		var verify *tls.CertificateVerificationError
 		if errors.As(err, &verify) {
-			return fmt.Errorf("%w: PLC TLS certificate failed verification: %v", ErrCertificate, verify.Err)
+			return fmt.Errorf("%w: PLC TLS certificate failed verification: %w", ErrCertificate, verify.Err)
 		}
-		return fmt.Errorf("%w: TLS handshake with the PLC did not complete: %v", ErrConnection, err)
+		return fmt.Errorf("%w: TLS handshake with the PLC did not complete: %w", ErrConnection, err)
 	}
 	state := conn.ConnectionState()
 	if len(state.PeerCertificates) > 0 {

@@ -984,29 +984,22 @@ func (c *Client) UnsubscribeAlarms(id uint32) error {
 // subscriptions, waiting up to timeout (0: the request timeout); languages filters the
 // texts (nil: all). Data notifications that arrive meanwhile stay queued for
 // ReceiveNotification. A wait that ends before any byte of a notification arrived fails
-// with ErrTimeout and leaves the session open.
-func (c *Client) ReceiveAlarms(timeout time.Duration, languages []uint32) (AlarmEvent, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if timeout <= 0 {
-		timeout = c.opts.RequestTimeout
-	}
-	deadline := time.Now().Add(timeout)
-	for {
-		if message, ok := c.takeNotification(func(id uint32) bool { return c.alarmSubscriptions[id] }); ok {
-			e, err := DecodeAlarmEvent(message, languages)
-			if err != nil {
-				return AlarmEvent{}, fmt.Errorf("alarm notification: %w", err)
-			}
-			return e, nil
+// with ErrTimeout and leaves the session open. Other methods can be called while it
+// waits; Close ends the wait with ErrConnection.
+func (c *Client) ReceiveAlarms(timeout time.Duration, languages []uint32) (e AlarmEvent, err error) {
+	err = c.nextNotification(timeout, func() (bool, error) {
+		message, ok := c.takeNotification(func(id uint32) bool { return c.alarmSubscriptions[id] })
+		if !ok {
+			return false, nil
 		}
-		if c.closed || c.conn == nil {
-			return AlarmEvent{}, connectionError("not connected")
+		decoded, err := DecodeAlarmEvent(message, languages)
+		if err != nil {
+			return false, fmt.Errorf("alarm notification: %w", err)
 		}
-		if err := c.awaitNotification(deadline); err != nil {
-			return AlarmEvent{}, err
-		}
-	}
+		e = decoded
+		return true, nil
+	})
+	return e, err
 }
 
 // notificationSubscription is the subscription a notification message belongs to: the

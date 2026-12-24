@@ -43,7 +43,7 @@ func dialISO(ctx context.Context, address string, timeout time.Duration) (*isoCo
 	dialer := net.Dialer{Timeout: timeout, KeepAlive: 60 * time.Second}
 	conn, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
-		return nil, connectionError("TCP connection to %s failed: %v", address, err)
+		return nil, connectionError("TCP connection to %s failed: %w", address, err)
 	}
 	if tcp, ok := conn.(*net.TCPConn); ok {
 		_ = tcp.SetNoDelay(true)
@@ -114,7 +114,7 @@ func transportError(what string, err error) error {
 	if errors.Is(err, os.ErrDeadlineExceeded) {
 		return timeoutError("%s timed out", what)
 	}
-	return connectionError("%s failed: %v", what, err)
+	return connectionError("%s failed: %w", what, err)
 }
 
 func timeoutError(format string, args ...any) error {

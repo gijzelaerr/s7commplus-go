@@ -227,3 +227,88 @@ func TestEmulatorSlowSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestEmulatorNotificationWait: other methods run while a notification is waited for, and
+// Close ends the wait.
+func TestEmulatorNotificationWait(t *testing.T) {
+	address := os.Getenv("S7COMMPLUS_EMULATOR")
+	if address == "" {
+		t.Skip("S7COMMPLUS_EMULATOR is not set; integration/run.py sets it")
+	}
+	c, err := Dial(context.Background(), address, &Options{Emulator: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	item := SubscriptionItemOf(DBAddress(1, 0, 4))
+	id, err := c.Subscribe([]SubscriptionItem{item}, &SubscribeOptions{Cycle: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ReceiveNotification(5 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	original, err := c.ReadDB(1, 0, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type result struct {
+		n   Notification
+		err error
+	}
+	wait := func(timeout time.Duration) <-chan result {
+		done := make(chan result, 1)
+		go func() {
+			n, err := c.ReceiveNotification(timeout)
+			done <- result{n, err}
+		}()
+		time.Sleep(50 * time.Millisecond)
+		return done
+	}
+
+	// Nothing changes, so nothing arrives: reads must not wait for the wait to end.
+	idle := wait(2 * time.Second)
+	started := time.Now()
+	for range 10 {
+		if _, err := c.ReadDB(1, 0, 4); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if took := time.Since(started); took > 1500*time.Millisecond {
+		t.Errorf("10 reads took %v during a wait", took)
+	}
+	if r := <-idle; !errors.Is(r.err, ErrTimeout) {
+		t.Errorf("a wait without a change: %v", r.err)
+	}
+
+	changed := make([]byte, len(original))
+	for i, b := range original {
+		changed[i] = ^b
+	}
+	change := wait(5 * time.Second)
+	if err := c.WriteDB(1, 0, changed); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-change; r.err != nil || r.n.SubscriptionID != id {
+		t.Errorf("the change: %+v, %v", r.n, r.err)
+	}
+	if err := c.WriteDB(1, 0, original); err != nil {
+		t.Fatal(err)
+	}
+	for { // the change back
+		if _, err := c.ReceiveNotification(200 * time.Millisecond); err != nil {
+			break
+		}
+	}
+
+	last := wait(30 * time.Second)
+	started = time.Now()
+	c.Close()
+	if r := <-last; !errors.Is(r.err, ErrConnection) {
+		t.Errorf("a wait ended by Close: %v", r.err)
+	}
+	if took := time.Since(started); took > 2*time.Second {
+		t.Errorf("Close took %v during a wait", took)
+	}
+}
