@@ -548,7 +548,7 @@ func (c *Client) awaitReply(p pending, deadline time.Time) (byte, []byte, error)
 // SessionKey still starts with the integrity envelope, which nothing verifies.
 func (c *Client) fragments() func(version byte, data []byte) ([]byte, error) {
 	if c.s.sessionKey != nil {
-		verifier := newFragmentVerifier(c.s.sessionKey)
+		verifier := newFragmentVerifier(c.s.sessionKey, c.s.family)
 		return func(version byte, data []byte) ([]byte, error) {
 			if version != VersionV3 {
 				return nil, integrityError("SessionKey reply used unauthenticated frame version V%d", version)

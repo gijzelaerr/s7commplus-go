@@ -16,6 +16,9 @@
   waiting for each reply. A script that sent the same requests to lab PLCs over a VPN read 800
   tags 5 to 7 times as fast from two S7-1500s and 2.6 times from an S7-1200. `Options.MaxParallel`
   changes the number; 1 is the old behaviour. Writes still go one at a time.
+- A reply in several fragments whose later fragments each carry only an HMAC of their own is
+  accepted from an S7-1200 only. S7-1500 controllers and S7-PLCSIM chain the HMACs of a reply, so
+  theirs must.
 
 ## v0.2.0 (2026-12-23)
 
