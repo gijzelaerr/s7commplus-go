@@ -13,6 +13,10 @@ type Limits struct {
 // DefaultLimits are s7commplus's defaults.
 var DefaultLimits = Limits{MaxItems: 50, MaxRequestBytes: 900}
 
+// DefaultMaxParallel is how many read requests are on their way at once. An S7-1500 was
+// fastest with 8, an S7-1200 with 4 or more.
+const DefaultMaxParallel = 8
+
 // planRequests splits n items, in order, into requests and builds each payload, as
 // s7commplus _request_chunks does. Every payload is built before anything is sent, so an
 // item too large for a request on its own fails before the first request.

@@ -123,7 +123,8 @@ func own(err error) bool {
 // options are those of the session STRESS_SESSION names: plain, sessionkey or tls:SHA256.
 func options() *s7commplus.Options {
 	opts := &s7commplus.Options{Timeout: 2 * time.Second, RequestTimeout: 500 * time.Millisecond,
-		ExploreTimeout: 500 * time.Millisecond, Emulator: true}
+		ExploreTimeout: 500 * time.Millisecond, Emulator: true,
+		Limits: s7commplus.Limits{MaxItems: 1}} // several requests at once for one read
 	kind, fingerprint, _ := strings.Cut(os.Getenv("STRESS_SESSION"), ":")
 	switch kind {
 	case "tls":
