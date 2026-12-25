@@ -78,16 +78,27 @@ type Address struct {
 	Area      uint32
 	LIDs      []uint32
 	SymbolCRC uint32
+
+	// sized marks an address from DBAddress or AreaAddress: its value must have LIDs[2] bytes.
+	sized bool
 }
 
 // DBAddress is the address of size bytes at start in data block db.
 func DBAddress(db uint16, start, size uint32) Address {
-	return Address{Area: IDDBAccessAreaBase + uint32(db), LIDs: []uint32{LIDClassicBlob, start, size}}
+	return Address{Area: IDDBAccessAreaBase + uint32(db), LIDs: []uint32{LIDClassicBlob, start, size}, sized: true}
 }
 
 // AreaAddress is the address of size bytes at start in a controller area (I, Q, M).
 func AreaAddress(area, start, size uint32) Address {
-	return Address{Area: area, LIDs: []uint32{LIDClassicBlob, start, size}}
+	return Address{Area: area, LIDs: []uint32{LIDClassicBlob, start, size}, sized: true}
+}
+
+// checkSize refuses a value that is not the size a byte range asked for.
+func (a Address) checkSize(v Value) error {
+	if n := len(v.Bytes()); a.sized && uint64(n) != uint64(a.LIDs[2]) {
+		return protocolError("the PLC returned %d bytes for a read of %d", n, a.LIDs[2])
+	}
+	return nil
 }
 
 func (a Address) subArea() uint32 {

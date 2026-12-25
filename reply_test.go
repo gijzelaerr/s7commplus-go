@@ -263,3 +263,19 @@ func TestTLSReplyIntegrity(t *testing.T) {
 }
 
 func vlqHex(v uint64) string { return hex.EncodeToString(vlq.AppendUint64(nil, v)) }
+
+func TestReadOfTheWrongSize(t *testing.T) {
+	four := Value{Raw: []byte{1, 2, 3, 4}}
+	for _, address := range []Address{DBAddress(1, 0, 4), AreaAddress(AreaMarkers, 0, 4), {Area: IDDBAccessAreaBase + 1, LIDs: []uint32{3, 0, 5}}} {
+		if err := address.checkSize(four); err != nil {
+			t.Errorf("%+v: %v", address, err)
+		}
+	}
+	for _, size := range []uint32{0, 3, 5} {
+		for _, address := range []Address{DBAddress(1, 0, size), AreaAddress(AreaMarkers, 0, size)} {
+			if err := address.checkSize(four); !errors.Is(err, ErrProtocol) {
+				t.Errorf("4 bytes for a read of %d: %v", size, err)
+			}
+		}
+	}
+}

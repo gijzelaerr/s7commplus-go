@@ -811,6 +811,13 @@ func (c *Client) readMulti(addresses []Address) ([]ItemResult, error) {
 		} else if err != nil {
 			return err
 		}
+		for j, address := range addresses[ranges[i][0]:ranges[i][1]] {
+			if results[j].Err == nil {
+				if err := address.checkSize(results[j].Value); err != nil {
+					results[j] = ItemResult{Err: err}
+				}
+			}
+		}
 		out = append(out, results...)
 		return nil
 	})
