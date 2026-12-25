@@ -8,6 +8,8 @@ import (
 	"errors"
 	"os"
 	"testing"
+
+	"github.com/gijzelaerr/s7commplus-go/sessionkey"
 )
 
 func TestContinueSHA256MatchesPython(t *testing.T) {
@@ -44,15 +46,25 @@ func TestFragmentVerifierDialects(t *testing.T) {
 		return m.Sum(nil)
 	}
 	a, b, c := []byte("first fragment"), []byte("second"), []byte("third one")
-	// independent
-	v := newFragmentVerifier(key)
+	// independent, from an S7-1200
+	v := newFragmentVerifier(key, sessionkey.FamilyS71200)
 	for _, d := range [][]byte{a, b, c} {
 		if _, err := v.verify(protect(mac(d), d)); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// and refused from the others
+	for _, family := range []sessionkey.Family{sessionkey.FamilyS71500, sessionkey.FamilyPlcsim} {
+		v = newFragmentVerifier(key, family)
+		if _, err := v.verify(protect(mac(a), a)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := v.verify(protect(mac(b), b)); !errors.Is(err, ErrIntegrity) {
+			t.Errorf("family %d: got %v", family, err)
+		}
+	}
 	// feed-forward
-	v = newFragmentVerifier(key)
+	v = newFragmentVerifier(key, sessionkey.FamilyPlcsim)
 	d1 := mac(a)
 	d2 := mac(d1, b)
 	d3 := mac(d2, c)
@@ -62,7 +74,7 @@ func TestFragmentVerifierDialects(t *testing.T) {
 		}
 	}
 	// a wrong digest fails
-	v = newFragmentVerifier(key)
+	v = newFragmentVerifier(key, sessionkey.FamilyS71500)
 	if _, err := v.verify(protect(mac(b), a)); !errors.Is(err, ErrIntegrity) {
 		t.Errorf("got %v", err)
 	}
