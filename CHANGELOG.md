@@ -19,6 +19,8 @@
 - A reply in several fragments whose later fragments each carry only an HMAC of their own is
   accepted from an S7-1200 only. S7-1500 controllers and S7-PLCSIM chain the HMACs of a reply, so
   theirs must.
+- A read of a byte range whose answer is not the size that was asked for fails with `ErrProtocol`
+  instead of returning the bytes.
 
 ## v0.2.0 (2026-12-23)
 
