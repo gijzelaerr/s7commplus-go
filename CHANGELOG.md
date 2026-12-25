@@ -12,6 +12,9 @@
   than `Options.TagCheckInterval` (10 seconds by default), and after a reconnect.
   `RefreshTagCatalog` reads everything again.
 - A built test program of 4 MB is no longer part of the module.
+- A reply in several fragments whose later fragments each carry only an HMAC of their own is
+  accepted from an S7-1200 only. S7-1500 controllers and S7-PLCSIM chain the HMACs of a reply, so
+  theirs must.
 
 ## v0.2.0 (2026-12-23)
 

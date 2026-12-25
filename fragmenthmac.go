@@ -5,13 +5,15 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"math/bits"
+
+	"github.com/gijzelaerr/s7commplus-go/sessionkey"
 )
 
 // fragmentVerifier authenticates the V3 fragments of one reply of a SessionKey session,
 // as s7commplus _fragment_hmac.FragmentHMACVerifier does. The first fragment carries a
 // plain HMAC-SHA256 under the session key. Controllers disagree on how later fragments
 // continue, so the second fragment picks the dialect for the rest of the reply:
-// independent HMACs per fragment, real firmware's state-resume chain (both SHA-256 states
+// independent HMACs per fragment (accepted from an S7-1200 only), real firmware's state-resume chain (both SHA-256 states
 // of the HMAC finalized and then continued; Rogue7, section 3.1), or PLCSIM's feed-forward
 // chain HMAC(key, previous digest || fragment).
 type fragmentVerifier struct {
@@ -20,11 +22,13 @@ type fragmentVerifier struct {
 	innerCount, outerCount uint64
 	last                   []byte
 	started                bool
+	acceptIndependent      bool
 	mode                   int // 0 undecided, 1 independent, 2 state-resume, 3 feed-forward
 }
 
-func newFragmentVerifier(sessionKey []byte) *fragmentVerifier {
-	return &fragmentVerifier{key: sessionKey[:24], innerCount: 64, outerCount: 64}
+func newFragmentVerifier(sessionKey []byte, family sessionkey.Family) *fragmentVerifier {
+	return &fragmentVerifier{key: sessionKey[:24], innerCount: 64, outerCount: 64,
+		acceptIndependent: family == sessionkey.FamilyS71200}
 }
 
 func (v *fragmentVerifier) mac(parts ...[]byte) []byte {
@@ -78,7 +82,7 @@ func (v *fragmentVerifier) verify(protected []byte) ([]byte, error) {
 		case v.mode == 2 && !hmac.Equal(received, outer[:]):
 			return nil, integrityError("reply continuation integrity check failed")
 		case v.mode == 2:
-		case hmac.Equal(received, v.mac(data)):
+		case v.acceptIndependent && hmac.Equal(received, v.mac(data)):
 			v.mode = 1
 		case hmac.Equal(received, outer[:]):
 			v.mode = 2
