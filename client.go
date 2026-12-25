@@ -40,6 +40,10 @@ type Options struct {
 	// Limits split multi-item reads and writes over several requests. Default
 	// DefaultLimits; set a field to -1 to turn that limit off.
 	Limits Limits
+	// MaxParallel is how many requests of one ReadMulti (or read by several names) may be
+	// on their way at once. Zero means DefaultMaxParallel; 1 waits for each reply before
+	// the next request, as writes always do.
+	MaxParallel int
 	// ExploreHeader says whether EXPLORE replies carry an ExploreId before their objects,
 	// as a controller's do and the s7commplus emulator's do not. Nil detects it from the
 	// reply.
@@ -112,6 +116,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.Limits == (Limits{}) {
 		o.Limits = DefaultLimits
+	}
+	if o.MaxParallel <= 0 {
+		o.MaxParallel = DefaultMaxParallel
 	}
 	if o.Emulator && o.ExploreHeader == nil {
 		no := false
@@ -612,11 +619,23 @@ func (c *Client) exchangeLocked(function uint16, payload []byte, tail int, timeo
 		return reply{}, connectionError("not connected")
 	}
 	p := c.s.encodeRequest(function, payload, tail)
-	if err := c.sendFrame(p.frame); err != nil {
-		c.closeTransport()
+	if err := c.sendRequest(p); err != nil {
 		return reply{}, err
 	}
+	return c.receiveReply(p, timeout)
+}
+
+func (c *Client) sendRequest(p pending) error {
+	if err := c.sendFrame(p.frame); err != nil {
+		c.closeTransport()
+		return err
+	}
 	c.s.requestSent(p)
+	return nil
+}
+
+// receiveReply returns the checked reply to p.
+func (c *Client) receiveReply(p pending, timeout time.Duration) (reply, error) {
 	h, raw, err := c.awaitReplyHeader(p, time.Now().Add(timeout))
 	if err != nil {
 		c.closeTransport()
@@ -629,9 +648,9 @@ func (c *Client) exchangeLocked(function uint16, payload []byte, tail int, timeo
 	if c.s.usesIntegrityID() {
 		var fill int
 		if c.s.sessionKey != nil {
-			r.integrity, fill = responseIntegrity(c.opts.Emulator, c.s.family, function)
+			r.integrity, fill = responseIntegrity(c.opts.Emulator, c.s.family, p.function)
 		} else {
-			r.integrity, fill = tlsResponseIntegrity(function)
+			r.integrity, fill = tlsResponseIntegrity(p.function)
 		}
 		if r.body, err = stripIntegrity(r.integrity, fill, raw); err != nil {
 			c.closeTransport()
@@ -647,6 +666,45 @@ func (c *Client) exchange(function uint16, payload []byte, tail int) (reply, err
 		timeout = c.opts.ExploreTimeout
 	}
 	return c.exchangeLocked(function, payload, tail, timeout)
+}
+
+// exchangeReads sends read requests, up to Options.MaxParallel of them before the first
+// reply, and hands each reply to handle in order. A PLC answers requests in the order it
+// got them. After a refusal, or an error of handle, no more are sent, but the replies on
+// their way are read, so that the session stays usable.
+func (c *Client) exchangeReads(function uint16, payloads [][]byte, tail int, handle func(i int, r reply) error) error {
+	if c.closed || c.conn == nil {
+		return connectionError("not connected")
+	}
+	var waiting []pending
+	var failure error
+	for next, done := 0, 0; ; done++ {
+		for failure == nil && next < len(payloads) && len(waiting) < c.opts.MaxParallel {
+			p := c.s.encodeRequest(function, payloads[next], tail)
+			if err := c.sendRequest(p); err != nil {
+				return err
+			}
+			waiting = append(waiting, p)
+			next++
+		}
+		if len(waiting) == 0 {
+			return failure
+		}
+		r, err := c.receiveReply(waiting[0], c.opts.RequestTimeout)
+		waiting = waiting[1:]
+		if err == nil && failure == nil {
+			err = handle(done, r)
+		}
+		if c.closed {
+			if failure != nil {
+				return failure
+			}
+			return err
+		}
+		if failure == nil {
+			failure = err
+		}
+	}
 }
 
 func (c *Client) closeTransport() {
@@ -718,8 +776,8 @@ func (c *Client) Notifications() [][]byte {
 }
 
 // ReadMulti reads several addresses. A batch over the limits is split over several
-// requests, sent in order. Each result holds the value or the PLC's error for the item;
-// the returned error is for the requests themselves.
+// requests, sent in order and up to Options.MaxParallel at once. Each result holds the
+// value or the PLC's error for the item; the returned error is for the requests themselves.
 func (c *Client) ReadMulti(addresses []Address) (results []ItemResult, err error) {
 	err = c.autoRetry(func() error { results, err = c.readMulti(addresses); return err })
 	return results, err
@@ -735,17 +793,13 @@ func (c *Client) readMulti(addresses []Address) ([]ItemResult, error) {
 		return nil, err
 	}
 	out := make([]ItemResult, 0, len(addresses))
-	for i, r := range ranges {
-		rep, err := c.exchange(FunctionGetMultiVariables, payloads[i], 4)
-		if err != nil {
-			return nil, err
-		}
+	err = c.exchangeReads(FunctionGetMultiVariables, payloads, 4, func(i int, rep reply) error {
 		decoded, err := decodeReadReply(rep.body)
 		if err != nil {
 			c.closeTransport()
-			return nil, fmt.Errorf("read reply: %w", err)
+			return fmt.Errorf("read reply: %w", err)
 		}
-		count := r[1] - r[0]
+		count := ranges[i][1] - ranges[i][0]
 		results, err := decoded.results(count, "GetMultiVariables")
 		var rv *ReturnValueError
 		if errors.As(err, &rv) {
@@ -755,9 +809,13 @@ func (c *Client) readMulti(addresses []Address) ([]ItemResult, error) {
 				results[j].Err = err
 			}
 		} else if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, results...)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }

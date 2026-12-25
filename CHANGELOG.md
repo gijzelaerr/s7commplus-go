@@ -12,6 +12,10 @@
   than `Options.TagCheckInterval` (10 seconds by default), and after a reconnect.
   `RefreshTagCatalog` reads everything again.
 - A built test program of 4 MB is no longer part of the module.
+- A read of many items or tags sends up to 8 of the requests it is split into at once instead of
+  waiting for each reply. A script that sent the same requests to lab PLCs over a VPN read 800
+  tags 5 to 7 times as fast from two S7-1500s and 2.6 times from an S7-1200. `Options.MaxParallel`
+  changes the number; 1 is the old behaviour. Writes still go one at a time.
 
 ## v0.2.0 (2026-12-23)
 
