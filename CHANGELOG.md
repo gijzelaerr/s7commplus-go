@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.3.0 (2026-12-25)
 
 - `ReceiveNotification` and `ReceiveAlarms` no longer block the client's other methods while they
   wait, and `Close` ends them with `ErrConnection`.
