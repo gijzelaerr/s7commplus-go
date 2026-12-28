@@ -167,7 +167,8 @@ func (s *session) checkReply(p pending, message []byte) (ResponseHeader, []byte,
 // encodeCreateObject frames the CreateObject that opens a session: a NullServerSession
 // with the TIA-Portal-style client identification s7commplus sends (V1-initial S7-1200
 // firmware returns its ServerSessionVersion only for that, gijzelaerr/python-snap7#712).
-func (s *session) encodeCreateObject() pending {
+// role is the ServerSession.Role to ask for; 0 sends none.
+func (s *session) encodeCreateObject(role uint32) pending {
 	seq := s.nextSequence()
 	r := encodeRequestHeader(FunctionCreateObject, seq, IDObjectNullServerSession, 0x36)
 	r = binary.BigEndian.AppendUint32(r, IDObjectServerSessionContain)
@@ -191,10 +192,12 @@ func (s *session) encodeCreateObject() pending {
 	wstring(296, client)
 	wstring(297, "")
 	wstring(298, client)
-	r = append(r, ElementAttribute)
-	r = vlq.AppendUint32(r, 299)
-	r = append(r, 0x00, TypeUDInt)
-	r = vlq.AppendUint32(r, 1)
+	if role != 0 {
+		r = append(r, ElementAttribute)
+		r = vlq.AppendUint32(r, IDServerSessionRole)
+		r = append(r, 0x00, TypeUDInt)
+		r = vlq.AppendUint32(r, role)
+	}
 	r = append(r, ElementAttribute)
 	r = vlq.AppendUint32(r, IDServerSessionClientRID)
 	r = append(r, 0x00, TypeRID, 0x80, 0xc3, 0xc9, 0x01)
