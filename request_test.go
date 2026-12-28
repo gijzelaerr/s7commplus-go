@@ -23,6 +23,7 @@ type requestCase struct {
 	Area       []uint32    `json:"area"`
 	Symbolic   [][3]any    `json:"symbolic"`
 	Object     uint32      `json:"object"`
+	Role       uint32      `json:"role"`
 	Address    uint32      `json:"address"`
 	Attributes []uint32    `json:"attributes"`
 	Session    uint32      `json:"session"`
@@ -103,7 +104,7 @@ func TestRequestsMatchPython(t *testing.T) {
 				got = buildExplorePayload(tc.Object, tc.Attributes)
 			case "create object":
 				var s session
-				got = s.encodeCreateObject().frame
+				got = s.encodeCreateObject(tc.Role).frame
 			case "session setup":
 				s := session{id: tc.Session, sequence: tc.Sequence, version: VersionV1, serverSessionVersion: mustHex(t, tc.SSV)}
 				got = s.encodeSessionSetup(nil).frame
@@ -217,5 +218,18 @@ func TestPlcsimResponseIntegrity(t *testing.T) {
 	}
 	if kind, _ := responseIntegrity(true, sessionkey.FamilyPlcsim, FunctionSetVariable); kind != integrityLeading {
 		t.Errorf("emulator PLCSIM SetVariable: got %v, want leading", kind)
+	}
+}
+
+// The role is only in the request when asked for: with role 1 an S7-1200 was reported to
+// refuse the client while TIA Portal is online (gijzelaerr/s7commplus-python#11).
+func TestCreateObjectRole(t *testing.T) {
+	attribute := []byte{0xa3, 0x82, 0x2b}
+	var s session
+	if frame := s.encodeCreateObject(0).frame; bytes.Contains(frame, attribute) {
+		t.Errorf("a role is sent without asking for one: %x", frame)
+	}
+	if frame := s.encodeCreateObject(2).frame; !bytes.Contains(frame, append(attribute, 0x00, TypeUDInt, 2)) {
+		t.Errorf("role 2 is not sent: %x", frame)
 	}
 }

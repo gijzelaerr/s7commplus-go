@@ -48,6 +48,10 @@ type Options struct {
 	// as a controller's do and the s7commplus emulator's do not. Nil detects it from the
 	// reply.
 	ExploreHeader *bool
+	// SessionRole is the ServerSession.Role to ask the PLC for. Zero sends none. 2 is what
+	// an HMI sends; 1 is what TIA Portal sends, and with it an S7-1200 was reported to
+	// refuse the client while TIA Portal is online.
+	SessionRole uint32
 	// Password legitimates the session after its setup: a V1 SessionKey session with its
 	// password exchange, a TLS session with the legacy or the new exchange, whichever the
 	// firmware expects (Authenticate). Empty: none.
@@ -333,7 +337,7 @@ func DialHostPort(ctx context.Context, host string, port int, opts *Options) (*C
 // activation and password legitimation, and reads the protection level, as s7commplus
 // S7CommPlusConnection.connect does without TLS.
 func (c *Client) setup(candidate string) error {
-	p := c.s.encodeCreateObject()
+	p := c.s.encodeCreateObject(c.opts.SessionRole)
 	if err := c.sendFrame(p.frame); err != nil {
 		return err
 	}
