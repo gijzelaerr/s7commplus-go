@@ -69,8 +69,12 @@ func checkIMRecord(record []byte, blockType uint16, size int) error {
 	return nil
 }
 
-// decodeIMRecord fills id with the fields of one I&M record read from address.
+// decodeIMRecord fills id with the fields of one I&M record read from address. An empty
+// I&M1 to I&M3 record, which a CPU with no project loaded returns, leaves them nil.
 func decodeIMRecord(id *Identification, address uint32, record []byte) error {
+	if len(record) == 0 && address != IDIM0Data {
+		return nil
+	}
 	switch address {
 	case IDIM0Data:
 		if err := checkIMRecord(record, im0BlockType, imHeader+54); err != nil {
@@ -132,7 +136,7 @@ func variableReply(body []byte, operation string) (Value, error) {
 
 // ReadIdentification reads the CPU's four I&M records and its module name, one request
 // each, as TIA Portal's "Online & diagnostics" page does. A read the PLC refuses leaves
-// its fields nil.
+// its fields nil, and so does an empty I&M1 to I&M3 record of a CPU with no project loaded.
 func (c *Client) ReadIdentification() (id Identification, err error) {
 	err = c.autoRetry(func() error { id, err = c.readIdentification(); return err })
 	return id, err
