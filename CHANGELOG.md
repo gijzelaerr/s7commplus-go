@@ -5,6 +5,8 @@
 - The client asks the PLC for no ServerSession.Role. It asked for role 1, which TIA Portal uses, and
   an S7-1200 was reported to refuse one of the two while the other is connected
   (gijzelaerr/s7commplus-python#11). `Options.SessionRole` asks for a role; 1 is the old behaviour.
+- `ReadIdentification` works on a CPU with no project loaded. Such a CPU answers the I&M1 to I&M3 reads with empty
+  records, which was an error; their fields are now nil (gijzelaerr/s7commplus-python#352).
 
 ## v0.3.0 (2026-12-25)
 
