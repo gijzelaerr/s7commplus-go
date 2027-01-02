@@ -52,6 +52,44 @@ type AlarmTexts struct {
 	AdditionalTexts [9]string
 }
 
+// invariantLanguage is the language id of alarm texts that hold for every language.
+const invariantLanguage = 127
+
+// AlarmHMIInfo is what an alarm tells a display, decoded from Alarm.HMIInfo. The fields
+// after Priority are nil when the PLC sends an older layout without them.
+type AlarmHMIInfo struct {
+	SyntaxID      uint16 // the layout: 256 up to the priority, 258 and more with every field
+	Version       uint16
+	ClientAlarmID uint32 // the number TIA Portal gives the alarm
+	Priority      uint8
+	// AlarmClass is the id of its class (see Client.AlarmClasses), e.g. 34 for "No
+	// Acknowledgement".
+	AlarmClass *uint16
+	Producer   *uint8 // the kind of producer, e.g. 5 for a motion control alarm
+	GroupID    *uint8 // its acknowledgement group
+	Flags      *uint8 // of unknown meaning
+}
+
+// HMI decodes HMIInfo; ok is false when it is cut short or has an unknown layout.
+func (a Alarm) HMI() (info AlarmHMIInfo, ok bool) { return parseHMIInfo(a.HMIInfo) }
+
+func parseHMIInfo(data []byte) (info AlarmHMIInfo, ok bool) {
+	if len(data) < 9 || binary.BigEndian.Uint16(data) < 256 {
+		return info, false
+	}
+	info = AlarmHMIInfo{SyntaxID: binary.BigEndian.Uint16(data), Version: binary.BigEndian.Uint16(data[2:]),
+		ClientAlarmID: binary.BigEndian.Uint32(data[4:]), Priority: data[8]}
+	if info.SyntaxID < 258 {
+		return info, true
+	}
+	if len(data) < 17 {
+		return AlarmHMIInfo{}, false
+	}
+	class := binary.BigEndian.Uint16(data[12:])
+	info.AlarmClass, info.Producer, info.GroupID, info.Flags = &class, &data[14], &data[15], &data[16]
+	return info, true
+}
+
 // Alarm is the state of a PLC alarm, as s7commplus's Alarm reads it from an alarm
 // object.
 type Alarm struct {
@@ -338,8 +376,8 @@ func alarmTextsOf(a alarmAttribute) []alarmTextsRaw {
 }
 
 // decodeAlarm reads an alarm object as s7commplus _alarm_from_object does. languages
-// filters the texts (nil: all).
-func decodeAlarm(items []Item, languages []uint32) (Alarm, error) {
+// filters the texts (nil: all); lists, when not nil, fills in the texts of text lists.
+func decodeAlarm(items []Item, languages []uint32, lists *TextLists) (Alarm, error) {
 	r, err := alarmRecordOf(items)
 	var a Alarm
 	if err != nil {
@@ -377,11 +415,14 @@ func decodeAlarm(items []Item, languages []uint32) (Alarm, error) {
 		a.AssociatedValues[i] = v.Raw
 	}
 	a.Texts = map[uint32]AlarmTexts{}
+	if lists != nil {
+		r.texts = translateInvariant(r.texts, lists.Languages)
+	}
 	for _, t := range r.texts {
 		if languages != nil && !containsUint32(languages, t.language) {
 			continue
 		}
-		text := func(i int) string { return interpolateAssociatedValues(pythonUTF8(t.texts[i]), r.associated) }
+		text := func(i int) string { return fillAlarmText(pythonUTF8(t.texts[i]), r.associated, lists, t.language) }
 		at := AlarmTexts{LanguageID: t.language, InfoText: text(0), AlarmText: text(1)}
 		for i := range at.AdditionalTexts {
 			at.AdditionalTexts[i] = text(2 + i)
@@ -389,6 +430,30 @@ func decodeAlarm(items []Item, languages []uint32) (Alarm, error) {
 		a.Texts[t.language] = at
 	}
 	return a, nil
+}
+
+// translateInvariant adds the texts for every language, which only text lists translate,
+// once for each project language without texts of its own.
+func translateInvariant(all []alarmTextsRaw, languages []uint32) []alarmTextsRaw {
+	known := map[uint32]bool{}
+	var invariant *alarmTextsRaw
+	for i, t := range all {
+		known[t.language] = true
+		if t.language == invariantLanguage {
+			invariant = &all[i]
+		}
+	}
+	if invariant == nil {
+		return all
+	}
+	out := append([]alarmTextsRaw(nil), all...)
+	for _, language := range languages {
+		if !known[language] {
+			known[language] = true
+			out = append(out, alarmTextsRaw{language: language, texts: invariant.texts})
+		}
+	}
+	return out
 }
 
 func containsUint32(list []uint32, v uint32) bool {
@@ -531,29 +596,208 @@ func utf16BE(b []byte) string {
 	return sb.String()
 }
 
-var associatedValueToken = regexp.MustCompile(`@(\d+)(%[^@]+)@`)
+// What a token in an alarm text may be (s7commplus alarm.py).
+var (
+	associatedValueToken = regexp.MustCompile(`@(\d{1,9})([BCDIORTWXY]?)(%[^@]+)@`)
+	textListConversion   = regexp.MustCompile(`^%\d*t#((?s:.+))$`)
+	textListNumber       = regexp.MustCompile(`^(\d{1,9})([BCDIWXYK]?)$`)
+	hexOrBinary          = regexp.MustCompile(`^%(\d{0,3})([xXb])$`)
+	anyConversion        = regexp.MustCompile(`%[-+ #0]*\d*(?:\.\d*)?[hlL]?([a-zA-Z])`)
+	// hugeConversion has a width or precision of four digits or more: no alarm text has
+	// one, and it would make a string of that size.
+	hugeConversion = regexp.MustCompile(`%[^%a-zA-Z]*\d{4}`)
+)
 
-// interpolateAssociatedValues fills in @N%fmt@ tokens with the alarm's associated
-// values, as s7commplus does; a token it cannot fill stays as it is.
-func interpolateAssociatedValues(text string, values []Value) string {
+// How deep texts of text lists may use other text lists, and how many texts one alarm text
+// may look up.
+const (
+	maxTextListDepth   = 8
+	maxTextListLookups = 1000
+)
+
+// elementSize is the size of an element type a token can name, as in @5W%d@; 0 for none.
+func elementSize(element string) int {
+	switch element {
+	case "B", "C", "Y":
+		return 1
+	case "W", "I":
+		return 2
+	case "D", "X", "R":
+		return 4
+	case "O":
+		return 8
+	}
+	return 0
+}
+
+// alarmFiller fills the tokens of one alarm text. An alarm of a Program_Alarm has one typed
+// value per number, as in @1%d@. A system diagnostics alarm has one block of bytes instead:
+// untyped BLOBs, of which the second holds them, and @3W%d@ is its third word.
+type alarmFiller struct {
+	values   []Value
+	packed   []byte
+	isPacked bool
+	lists    *TextLists
+	language uint32
+	lookups  int
+}
+
+// fillAlarmText replaces the tokens of a text by the associated values they name, and with
+// lists those that name a text list by its text, which may hold tokens itself: @1%t#280K@
+// uses list 280, @1W%t#7W@ the list whose number is in word 7 and @1%t#Name@ a named one. A
+// token that cannot be filled in stays as it is (s7commplus _interpolate_associated_values).
+func fillAlarmText(text string, values []Value, lists *TextLists, language uint32) string {
+	f := &alarmFiller{values: values, lists: lists, language: language, isPacked: len(values) > 1}
+	for _, v := range values {
+		f.isPacked = f.isPacked && v.BlobRoot == 0
+	}
+	if f.isPacked {
+		f.packed = values[1].Raw
+	}
+	return f.fill(text, 0)
+}
+
+func (f *alarmFiller) fill(text string, depth int) string {
 	return associatedValueToken.ReplaceAllStringFunc(text, func(token string) string {
 		m := associatedValueToken.FindStringSubmatch(token)
-		index, err := strconv.Atoi(m[1])
-		if err != nil || index >= len(values) {
+		index, _ := strconv.Atoi(m[1])
+		if list := textListConversion.FindStringSubmatch(m[3]); list != nil {
+			if out, ok := f.listed(index, m[2], list[1], depth); ok {
+				return out
+			}
 			return token
 		}
-		v := associatedValue(values[index])
+		v := f.value(index, m[2])
 		if v == nil {
 			return token
 		}
-		if out, ok := pythonPercent(m[2], v); ok {
+		if out, ok := f.show(v, index, m[2], m[3]); ok {
 			return out
 		}
 		return token
 	})
 }
 
-var percentSpec = regexp.MustCompile(`^%([-+ #0]*)(\d*)(?:\.(\d+))?([diouxXeEfFgGcrsa])(.*)$`)
+// value is value index: []byte for an integer or an element of the packed values, else what
+// associatedValue returns; nil without one.
+func (f *alarmFiller) value(index int, element string) any {
+	size := elementSize(element)
+	if f.isPacked {
+		if size == 0 || index < 1 || index*size > len(f.packed) {
+			return nil
+		}
+		return f.packed[(index-1)*size : index*size]
+	}
+	if index >= len(f.values) {
+		return nil
+	}
+	v := associatedValue(f.values[index])
+	n, ok := v.(int64)
+	if b, isBool := v.(bool); isBool {
+		n, ok = boolInt(b), true
+	}
+	if size == 0 || !ok {
+		return v
+	}
+	return binary.BigEndian.AppendUint64(nil, uint64(n))[8-size:]
+}
+
+// unsigned is a value as the unsigned number of its bytes; ok is false for one that is no
+// integer.
+func (f *alarmFiller) unsigned(v any, index int) (uint64, bool) {
+	switch x := v.(type) {
+	case []byte:
+		var n uint64
+		for _, b := range x {
+			n = n<<8 | uint64(b)
+		}
+		return n, true
+	case bool:
+		return uint64(boolInt(x)), true
+	case int64:
+		if size := len(f.values[index].Raw); x < 0 && size < 8 {
+			return uint64(x) & (1<<(8*size) - 1), true
+		}
+		return uint64(x), true
+	}
+	return 0, false
+}
+
+func (f *alarmFiller) listed(index int, element, name string, depth int) (string, bool) {
+	value, ok := f.unsigned(f.value(index, element), index)
+	if f.lists == nil || !ok || depth >= maxTextListDepth || f.lookups >= maxTextListLookups {
+		return "", false
+	}
+	var text string
+	if m := textListNumber.FindStringSubmatch(name); m != nil {
+		number, _ := strconv.ParseUint(m[1], 10, 64)
+		if m[2] != "" && m[2] != "K" {
+			if number, ok = f.unsigned(f.value(int(number), m[2]), int(number)); !ok {
+				f.lookups++
+				return "", false
+			}
+		}
+		text, ok = f.lists.find(number, value, f.language)
+	} else {
+		text, ok = f.lists.FindNamed(name, value, f.language)
+	}
+	f.lookups++
+	if !ok {
+		return "", false
+	}
+	return f.fill(text, depth+1), true
+}
+
+// show is a value as the conversion of a token shows it.
+func (f *alarmFiller) show(v any, index int, element, conversion string) (string, bool) {
+	kind := anyConversion.FindStringSubmatch(conversion)
+	if kind == nil || hugeConversion.MatchString(conversion) {
+		return "", false
+	}
+	raw, isBytes := v.([]byte)
+	n, isInteger := f.unsigned(v, index)
+	switch {
+	case isInteger && strings.Contains("xXbuo", kind[1]):
+		// Padded with zeros: system diagnostics texts show a MAC address as @35Y%2X@-@36Y%2X@.
+		if m := hexOrBinary.FindStringSubmatch(conversion); m != nil {
+			base := 16
+			if m[2] == "b" {
+				base = 2
+			}
+			digits := strconv.FormatUint(n, base)
+			if m[2] == "X" {
+				digits = strings.ToUpper(digits)
+			}
+			width, _ := strconv.Atoi(m[1])
+			return strings.Repeat("0", max(0, width-len(digits))) + digits, true
+		}
+		v = n
+	case isBytes && strings.Contains("eEfFgG", kind[1]):
+		switch element {
+		case "O":
+			v = math.Float64frombits(binary.BigEndian.Uint64(raw))
+		case "R", "X", "D":
+			v = float64(math.Float32frombits(binary.BigEndian.Uint32(raw)))
+		default:
+			return "", false
+		}
+	case isBytes && kind[1] == "s":
+		v = strings.Trim(strings.Map(func(r rune) rune {
+			if r < 0x20 || 0x7f <= r && r <= 0xa0 || r == 0xad {
+				return ' '
+			}
+			return r
+		}, latin1(raw)), " ")
+	case isBytes && strings.Contains("di", kind[1]):
+		shift := 64 - 8*len(raw)
+		v = int64(n<<shift) >> shift
+	case isBytes:
+		v = n
+	}
+	return pythonPercent(conversion, v)
+}
+
+var percentSpec = regexp.MustCompile(`^%([-+ #0]*)(\d*)(?:\.(\d*))?[hlL]?([diouxXeEfFgGcrsa])((?s:.*))$`)
 
 // pythonPercent formats one value with a Python %-format, for the conversions alarm
 // texts use; false where Python raises or the format is one this does not handle.
@@ -563,6 +807,9 @@ func pythonPercent(format string, v any) (string, bool) {
 		return "", false
 	}
 	flags, width, precision, conv, rest := m[1], m[2], m[3], m[4], m[5]
+	if precision == "" && strings.Contains(format[:len(format)-len(rest)], ".") {
+		precision = "0"
+	}
 	if strings.Contains(rest, "%") {
 		return "", false // a second conversion needs a tuple in Python
 	}
@@ -573,17 +820,23 @@ func pythonPercent(format string, v any) (string, bool) {
 	var out string
 	switch conv {
 	case "d", "i", "u":
+		if n, ok := v.(uint64); ok {
+			out = fmt.Sprintf(spec+"d", n)
+			break
+		}
 		n, ok := pythonIntOf(v)
 		if !ok {
 			return "", false
 		}
 		out = fmt.Sprintf(spec+"d", n)
 	case "o", "x", "X":
-		n, ok := v.(int64)
-		if b, isBool := v.(bool); isBool {
-			n, ok = boolInt(b), true
-		}
-		if !ok {
+		var n any
+		switch x := v.(type) {
+		case int64, uint64:
+			n = x
+		case bool:
+			n = boolInt(x)
+		default:
 			return "", false
 		}
 		s := fmt.Sprintf(spec+conv, n)
@@ -618,6 +871,11 @@ func pythonPercent(format string, v any) (string, bool) {
 		switch x := v.(type) {
 		case int64:
 			if x < 0 || x > 0x10FFFF {
+				return "", false
+			}
+			r = rune(x)
+		case uint64:
+			if x > 0x10FFFF {
 				return "", false
 			}
 			r = rune(x)
@@ -724,6 +982,11 @@ func pythonFloatRepr(f float64) string {
 // DecodeAlarmEvent decodes an alarm notification message into its alarms; languages
 // filters the alarm texts (nil: all).
 func DecodeAlarmEvent(message []byte, languages []uint32) (AlarmEvent, error) {
+	return DecodeAlarmEventWith(message, languages, nil)
+}
+
+// DecodeAlarmEventWith is DecodeAlarmEvent that also fills in the texts of text lists.
+func DecodeAlarmEventWith(message []byte, languages []uint32, lists *TextLists) (AlarmEvent, error) {
 	n, _, err := DecodeAlarmNotification(message)
 	if err != nil {
 		return AlarmEvent{}, err
@@ -736,7 +999,7 @@ func DecodeAlarmEvent(message []byte, languages []uint32) (AlarmEvent, error) {
 		if !isAlarmObject(object) {
 			continue
 		}
-		a, err := decodeAlarm(object, languages)
+		a, err := decodeAlarm(object, languages, lists)
 		if err != nil {
 			return e, err
 		}
@@ -839,7 +1102,7 @@ func buildAlarmExplorePayload() []byte {
 // decodeAlarmExplore reads the alarms of an alarm-subsystem EXPLORE reply body, as
 // s7commplus parse_alarm_explore_response does: the ExploreId and any IntegrityId come
 // before the objects (the s7commplus emulator starts the objects right away).
-func decodeAlarmExplore(body []byte, languages []uint32) ([]Alarm, error) {
+func decodeAlarmExplore(body []byte, languages []uint32, lists *TextLists) ([]Alarm, error) {
 	c := newCursor(body)
 	rv, err := c.vu64()
 	if err != nil {
@@ -867,7 +1130,7 @@ func decodeAlarmExplore(body []byte, languages []uint32) ([]Alarm, error) {
 		if !isAlarmObject(object) {
 			continue
 		}
-		a, err := decodeAlarm(object, languages)
+		a, err := decodeAlarm(object, languages, lists)
 		if err != nil {
 			return nil, fmt.Errorf("alarm EXPLORE: %w", err)
 		}
@@ -879,13 +1142,20 @@ func decodeAlarmExplore(body []byte, languages []uint32) ([]Alarm, error) {
 // ReadAlarms returns the PLC's active alarms, a snapshot that needs no alarm
 // subscription; languages filters the texts (nil: all).
 func (c *Client) ReadAlarms(languages []uint32) ([]Alarm, error) {
+	return c.ReadAlarmsWith(languages, nil)
+}
+
+// ReadAlarmsWith is ReadAlarms that also fills in the texts of text lists, which
+// Client.TextLists reads. Without them such a token stays in the text. An alarm whose texts
+// hold for every language then has them in each language of lists.
+func (c *Client) ReadAlarmsWith(languages []uint32, lists *TextLists) ([]Alarm, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	r, err := c.exchange(FunctionExplore, buildAlarmExplorePayload(), 5)
 	if err != nil {
 		return nil, err
 	}
-	return decodeAlarmExplore(r.body, languages)
+	return decodeAlarmExplore(r.body, languages, lists)
 }
 
 // AlarmSubscribeOptions configure an alarm subscription.
@@ -987,12 +1257,18 @@ func (c *Client) UnsubscribeAlarms(id uint32) error {
 // with ErrTimeout and leaves the session open. Other methods can be called while it
 // waits; Close ends the wait with ErrConnection.
 func (c *Client) ReceiveAlarms(timeout time.Duration, languages []uint32) (e AlarmEvent, err error) {
+	return c.ReceiveAlarmsWith(timeout, languages, nil)
+}
+
+// ReceiveAlarmsWith is ReceiveAlarms that also fills in the texts of text lists, as
+// ReadAlarmsWith does.
+func (c *Client) ReceiveAlarmsWith(timeout time.Duration, languages []uint32, lists *TextLists) (e AlarmEvent, err error) {
 	err = c.nextNotification(timeout, func() (bool, error) {
 		message, ok := c.takeNotification(func(id uint32) bool { return c.alarmSubscriptions[id] })
 		if !ok {
 			return false, nil
 		}
-		decoded, err := DecodeAlarmEvent(message, languages)
+		decoded, err := DecodeAlarmEventWith(message, languages, lists)
 		if err != nil {
 			return false, fmt.Errorf("alarm notification: %w", err)
 		}
@@ -1028,7 +1304,7 @@ func (c *Client) takeNotification(match func(uint32) bool) ([]byte, bool) {
 		switch {
 		case found == nil && match(id):
 			found = m
-		case c.subscriptions[id] != nil || c.alarmSubscriptions[id]:
+		case c.subscriptions[id] != nil || c.alarmSubscriptions[id] || c.blockWatches[id].job != 0:
 			kept = append(kept, m)
 		}
 	}

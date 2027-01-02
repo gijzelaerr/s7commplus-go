@@ -181,11 +181,24 @@ func buildExplorePayload(exploreID uint32, attributes []uint32) []byte {
 // buildGetVarSubstreamedPayload reads one attribute of an object (s7commplus
 // _build_get_var_substreamed_payload); the IntegrityId goes before the last four bytes.
 func buildGetVarSubstreamedPayload(object, address uint32, fixedQualifier bool) []byte {
-	out := binary.BigEndian.AppendUint32(nil, object)
-	out = append(out, 0x20, TypeUDInt, 0x01)
-	out = vlq.AppendUint32(out, address)
+	return buildGetVarSubstreamedPath(object, []uint32{address}, fixedQualifier)
+}
+
+// buildGetVarSubstreamedPath is buildGetVarSubstreamedPayload for an address that goes on
+// below the variable, as TIA Portal reads the values of a data block.
+func buildGetVarSubstreamedPath(object uint32, address []uint32, fixedQualifier bool) []byte {
+	out := appendUDIntArray(binary.BigEndian.AppendUint32(nil, object), 0x20, address)
 	out = encodeObjectQualifier(out, 0, fixedQualifier)
 	out = append(out, 0, 1)
+	return append(out, 0, 0, 0, 0)
+}
+
+// buildSetVarSubstreamedPayload writes an encoded value to such an address (s7commplus
+// _build_set_var_substreamed_payload); the IntegrityId goes before the last four bytes.
+func buildSetVarSubstreamedPayload(object uint32, address []uint32, value []byte) []byte {
+	out := appendUDIntArray(binary.BigEndian.AppendUint32(nil, object), 0x20, address)
+	out = encodeObjectQualifier(out, 0, false)
+	out = append(append(out, 0, 1), value...)
 	return append(out, 0, 0, 0, 0)
 }
 

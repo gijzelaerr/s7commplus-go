@@ -13,6 +13,7 @@ const (
 	IDDataInterfaceInterfaceDescription = 2544
 	IDDataInterfaceLineComments         = 2546
 	IDFBClass                           = 2578
+	IDFCClass                           = 2579
 	IDUDTClass                          = 3932
 )
 

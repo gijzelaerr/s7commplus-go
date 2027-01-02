@@ -31,6 +31,92 @@ type ProgramObject struct {
 	// BlockNumber is Block.BlockNumber as the controller sent it, nil for objects that
 	// are not blocks.
 	BlockNumber *uint32
+	// ClassFlags are the flags of the object's class, as the controller sent them.
+	ClassFlags uint32
+}
+
+// failsafeClassFlag marks the blocks of a safety program (s7commplus block_properties.py).
+const failsafeClassFlag = 0x40000000
+
+// IsFailsafe reports whether the object is a failsafe block.
+func (o ProgramObject) IsFailsafe() bool { return o.ClassFlags&failsafeClassFlag != 0 }
+
+// BlockType is "DB", "FB", "FC", "OB", "SFB" or "SFC", or "" for an object that is none.
+func (o ProgramObject) BlockType() string { return blockTypeOf(o.ClassID, o.RelationID) }
+
+// blockTypeOf names the type of a block: a system function block or function has the class
+// of an FB or FC and a relation id in an area of its own.
+func blockTypeOf(classID, relationID uint32) string {
+	switch classID {
+	case IDDBClass, IDTechnologyObjectClass:
+		return "DB"
+	case IDFBClass:
+		if relationID>>16 == 0x8A20 {
+			return "SFB"
+		}
+		return "FB"
+	case IDFCClass:
+		if relationID>>16 == 0x8A21 {
+			return "SFC"
+		}
+		return "FC"
+	case 2640, 2647, 4637, 4639: // cyclic interrupt, program cycle, MC_Servo and MC_Interpolator
+		return "OB"
+	}
+	return ""
+}
+
+// FindBlock returns the relation id of a block of the type "DB", "FB", "FC", "OB", "SFB" or
+// "SFC" among the objects of a program, by its name, or by its number when name is "". A
+// system block is also found as an FB or FC when no other block has the name or number.
+func FindBlock(objects []ProgramObject, blockType, name string, number uint32) (uint32, error) {
+	return findBlock(objects, blockType, name, number, name != "")
+}
+
+func findBlock(objects []ProgramObject, blockType, name string, number uint32, byName bool) (uint32, error) {
+	what := fmt.Sprintf("named %q", name)
+	if !byName {
+		if number == 0 || number > 0xffff {
+			return 0, fmt.Errorf("s7commplus: %s number %d is not 1 to 65535", blockType, number)
+		}
+		what = fmt.Sprintf("numbered %d", number)
+	}
+	switch blockType {
+	case "DB":
+		if !byName {
+			return IDDBAccessAreaBase | number, nil
+		}
+		for _, o := range objects {
+			if o.IsDataBlock() && o.Name == name {
+				return o.RelationID, nil
+			}
+		}
+		return 0, fmt.Errorf("s7commplus: no DB %s", what)
+	case "FB", "FC", "OB", "SFB", "SFC":
+	default:
+		return 0, fmt.Errorf("s7commplus: block type %q is not DB, FB, FC, OB, SFB or SFC", blockType)
+	}
+	for _, wanted := range []string{blockType, "S" + blockType} {
+		for _, o := range objects {
+			if o.BlockType() == wanted && (byName && o.Name == name || !byName && o.BlockNumber != nil && *o.BlockNumber == number) {
+				return o.RelationID, nil
+			}
+		}
+	}
+	return 0, fmt.Errorf("s7commplus: no %s %s", blockType, what)
+}
+
+// FindBlock looks a block up in the PLC's program (see the function FindBlock); its
+// relation id is what BlockProperties takes.
+func (c *Client) FindBlock(blockType, name string, number uint32) (uint32, error) {
+	var objects []ProgramObject
+	if blockType != "DB" || name != "" {
+		var err error
+		if objects, err = c.ProgramObjects(); err != nil {
+			return 0, err
+		}
+	}
+	return FindBlock(objects, blockType, name, number)
 }
 
 // IsDataBlock reports whether the object is a data block: class DB, or the class of a
@@ -110,7 +196,7 @@ func collectProgramObjects(items []Item) []ProgramObject {
 	for _, it := range items {
 		switch it.Kind {
 		case ItemObjectStart:
-			stack = append(stack, ProgramObject{RelationID: it.RelationID, ClassID: it.ClassID})
+			stack = append(stack, ProgramObject{RelationID: it.RelationID, ClassID: it.ClassID, ClassFlags: it.ClassFlags})
 		case ItemObjectEnd:
 			if len(stack) > 0 {
 				out = append(out, stack[len(stack)-1])

@@ -44,6 +44,9 @@ type Symbol struct {
 	SoftDatatype byte
 	// StringLength is the declared length of a STRING or WSTRING (0: unknown).
 	StringLength int
+	// Declared says what TIA Portal's block editor shows for the tag: whether it is retentive,
+	// accessible and writable from an HMI, and visible in HMI engineering.
+	Declared DeclaredFlags
 }
 
 // Address is the symbol's address for ReadMulti and WriteMulti.
@@ -97,7 +100,7 @@ func rootSymbols(name string, area, typeID uint32, types []TypeObject) []Symbol 
 		if !IsBrowsedType(leaf.SoftDatatype) {
 			continue
 		}
-		out = append(out, Symbol{Name: name + leaf.Name, Area: area, LIDs: leaf.LIDs, SoftDatatype: leaf.SoftDatatype, StringLength: leaf.StringLength})
+		out = append(out, Symbol{Name: name + leaf.Name, Area: area, LIDs: leaf.LIDs, SoftDatatype: leaf.SoftDatatype, StringLength: leaf.StringLength, Declared: leaf.Declared})
 	}
 	return out
 }

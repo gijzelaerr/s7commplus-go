@@ -76,7 +76,7 @@ func (c *Client) recoverDroppedConnection(generation uint64, dropped error) (boo
 		c.mu.Unlock()
 		return false, nil
 	}
-	if len(c.subscriptions) > 0 || len(c.pendingRestore) > 0 || len(c.alarmSubscriptions) > 0 {
+	if len(c.subscriptions) > 0 || len(c.pendingRestore) > 0 || len(c.alarmSubscriptions) > 0 || len(c.blockWatches) > 0 {
 		c.mu.Unlock()
 		return false, fmt.Errorf("%w: %s (%v)", ErrConnection, errAutoReconnectStandDown, dropped)
 	}

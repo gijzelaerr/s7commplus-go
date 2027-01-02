@@ -362,7 +362,29 @@ type Leaf struct {
 	SoftDatatype byte
 	// StringLength is the declared length of a STRING or WSTRING (0: unknown).
 	StringLength int
+	// Declared are the flags of the block's own member that holds the leaf.
+	Declared DeclaredFlags
 }
+
+// DeclaredFlags are the flags of a member's declaration, which say what TIA Portal's block
+// editor shows for it. For a leaf inside a struct, UDT, array or FB instance they are those
+// of the block's own member, whatever the flags in the reusable type say.
+type DeclaredFlags struct {
+	Attributes uint16 // VartypeElement.AttributeFlags
+	BitOffset  byte   // VartypeElement.BitOffsetFlags
+}
+
+// Retain: the value is kept when the CPU loses power.
+func (f DeclaredFlags) Retain() bool { return f.BitOffset&0x80 != 0 }
+
+// Accessible: "Accessible from HMI/OPC UA/Web API".
+func (f DeclaredFlags) Accessible() bool { return f.Attributes&0x200 != 0 }
+
+// Writable: "Writable from HMI/OPC UA/Web API". The PLC does not refuse a write without it.
+func (f DeclaredFlags) Writable() bool { return f.Attributes&0x600 == 0x200 }
+
+// Visible: "Visible in HMI engineering".
+func (f DeclaredFlags) Visible() bool { return f.Attributes&0xA00 == 0xA00 }
 
 // stringLength is the declared length a member's offset info gives (s7commplus
 // OffsetInfo.unspecified1): the struct-member String form (2) sends its two u16 fields
@@ -413,7 +435,7 @@ func with(lids []uint32, more ...uint32) []uint32 {
 	return append(append([]uint32(nil), lids...), more...)
 }
 
-func leavesOf(types []TypeObject, fuel int, typeID uint32, prefix string, lidPrefix []uint32) []Leaf {
+func leavesOf(types []TypeObject, fuel int, typeID uint32, prefix string, lidPrefix []uint32, declared *DeclaredFlags) []Leaf {
 	if fuel == 0 {
 		return nil
 	}
@@ -424,24 +446,28 @@ func leavesOf(types []TypeObject, fuel int, typeID uint32, prefix string, lidPre
 	var out []Leaf
 	for _, m := range t.members() {
 		e := m.element
+		flags := DeclaredFlags{e.AttributeFlags(), e.BitOffsetFlags()}
+		if declared != nil {
+			flags = *declared
+		}
 		path := prefix + "." + m.name
 		lids := with(lidPrefix, e.LID())
 		into := func(next uint32, name string, lids []uint32) []Leaf {
 			if _, ok := findType(types, next); ok {
-				return leavesOf(types, fuel-1, next, name, lids)
+				return leavesOf(types, fuel-1, next, name, lids, &flags)
 			}
-			return []Leaf{{name, lids, e.SoftDatatype(), stringLength(e)}}
+			return []Leaf{{name, lids, e.SoftDatatype(), stringLength(e), flags}}
 		}
 		sh := shapeOf(e)
 		switch sh.kind {
 		case shapeScalar, shapeUnsupported:
-			out = append(out, Leaf{path, lids, e.SoftDatatype(), stringLength(e)})
+			out = append(out, Leaf{path, lids, e.SoftDatatype(), stringLength(e), flags})
 		case shapeStruct:
 			out = append(out, into(sh.typeID, path, lids)...)
 		case shapeArray:
 			places := allPositions(sh.dimensions, sh.total)
 			if len(places) == 0 {
-				out = append(out, Leaf{path, lids, e.SoftDatatype(), stringLength(e)})
+				out = append(out, Leaf{path, lids, e.SoftDatatype(), stringLength(e), flags})
 				continue
 			}
 			padded := len(sh.dimensions) > 1 && isBoolType(e.SoftDatatype())
@@ -449,7 +475,7 @@ func leavesOf(types []TypeObject, fuel int, typeID uint32, prefix string, lidPre
 				label := path + elementLabel(sh.dimensions, place)
 				id := uint32(accessID(padded, sh.dimensions, place))
 				if sh.elementType == nil {
-					out = append(out, Leaf{label, with(lids, id), e.SoftDatatype(), stringLength(e)})
+					out = append(out, Leaf{label, with(lids, id), e.SoftDatatype(), stringLength(e), flags})
 				} else {
 					out = append(out, into(*sh.elementType, label, with(lids, id, 1))...)
 				}
@@ -462,7 +488,7 @@ func leavesOf(types []TypeObject, fuel int, typeID uint32, prefix string, lidPre
 // Leaves returns every leaf of a data block whose type object is typeID, in s7commplus's
 // order; names start with ".".
 func Leaves(types []TypeObject, typeID uint32) []Leaf {
-	return leavesOf(types, len(types)+1, typeID, "", nil)
+	return leavesOf(types, len(types)+1, typeID, "", nil, nil)
 }
 
 // AccessSequence is an access area and LIDs as s7commplus browse() writes them: in

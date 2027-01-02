@@ -4,7 +4,8 @@
 [![CI](https://github.com/gijzelaerr/s7commplus-go/actions/workflows/ci.yml/badge.svg)](https://github.com/gijzelaerr/s7commplus-go/actions/workflows/ci.yml)
 
 A pure-Go client for the Siemens S7CommPlus protocol of S7-1200 and S7-1500 PLCs: plain,
-SessionKey and TLS sessions, symbolic tags, subscriptions, alarms and more. No cgo, no
+SessionKey and TLS sessions, symbolic tags, subscriptions, alarms with their text lists, program
+folders, data block snapshots, trace jobs and more. No cgo, no
 dependencies outside the standard library.
 
 > [!WARNING]

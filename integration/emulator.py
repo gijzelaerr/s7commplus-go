@@ -16,27 +16,22 @@ download makes; each is answered with "ok":
     move-tags       lay DB6 out again: other addresses for the same names
     add-db N SIZE   add a data block
 
-With `--type-times` as well the emulator answers an EXPLORE of a single type object, as a PLC does;
-s7commplus's own answers that there is no such object.
+With `--no-type-times` as well the emulator answers an EXPLORE of a single type object that there is
+no such object.
 
-usage: emulator.py [--tags [--type-times]] [--sessionkey [--family00 | --fingerprint FP] [--advertise family|none|none-s71200]] [MAX_RESPONSE_PDU]
+usage: emulator.py [--tags [--no-type-times]] [--sessionkey [--family00 | --fingerprint FP] [--advertise family|none|none-s71200]] [MAX_RESPONSE_PDU]
 """
 
 import sys
 
-from s7commplus.protocol import FunctionCode
+from s7commplus import StoredTrace
 from s7commplus.server import S7CommPlusServer
 from sessionkey_emulator import FAMILY_00_FINGERPRINT, FINGERPRINT, make_server
 
 
-class TypeTimesServer(S7CommPlusServer):
-    def _handle_explore(self, seq_num: int, session_id: int, request_data: bytes) -> bytes:
-        rid = int.from_bytes(request_data[:4], "big")
-        for db in self._data_blocks.values():
-            if rid and db.generated_type_info_rid == rid:
-                header = self._build_response_header(FunctionCode.EXPLORE, seq_num)
-                return bytes(header) + b"\x00" + (db.type_info_object() or b"") + bytes(4)
-        return super()._handle_explore(seq_num, session_id, request_data)
+class NoTypeTimesServer(S7CommPlusServer):
+    def _type_object(self, explore_id: int) -> bytes | None:
+        return None
 
 
 def register_tags(server: S7CommPlusServer, moved: bool) -> None:
@@ -72,18 +67,22 @@ def main() -> None:
     fingerprint = option("--fingerprint", FAMILY_00_FINGERPRINT if "--family00" in arguments else FINGERPRINT)
     advertise = option("--advertise", "full")
     sessionkey = "--sessionkey" in arguments
-    numbers = [argument for argument in arguments if argument not in ("--sessionkey", "--family00", "--tags", "--type-times")]
+    numbers = [argument for argument in arguments if argument not in ("--sessionkey", "--family00", "--tags", "--no-type-times")]
     max_response_pdu = int(numbers[0]) if numbers else None
     server = (
         make_server(max_response_pdu, fingerprint, advertise)
         if sessionkey
-        else (TypeTimesServer if "--type-times" in arguments else S7CommPlusServer)(max_response_pdu=max_response_pdu)
+        else (NoTypeTimesServer if "--no-type-times" in arguments else S7CommPlusServer)(max_response_pdu=max_response_pdu)
     )
     server.register_raw_db(1, bytearray(range(16)))
     db7 = server.register_raw_db(7, bytearray(4))
     db7.titles = {1033: "Recipe data", 1031: "Rezeptdaten"}
     db7.comments = {1033: "Set by the HMI"}
     db7.ident_es = None
+    server.stored_traces[0x71000002] = StoredTrace(
+        0x71000002, "Motor", None, None, 3, 1000, b"req", b"trg", b"int", b"res", b"samples"
+    )
+    server._next_session_id = 0x3C0  # the 49th session would else have the id of the PROFINET interface
     if "--tags" in arguments:
         register_tags(server, moved=False)
     server.start(port=0)  # the OS picks a free port

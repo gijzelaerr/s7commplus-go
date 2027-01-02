@@ -191,6 +191,7 @@ type Client struct {
 	subscriptions        map[uint32]*subscriptionState
 	pendingRestore       []pendingSubscription
 	alarmSubscriptions   map[uint32]bool
+	blockWatches         map[uint32]blockWatch
 	subscriptionCounter  byte
 	subscriptionRelation uint32
 }
@@ -322,6 +323,7 @@ func (c *Client) Reconnect(ctx context.Context) error {
 	c.tls, c.cotp, c.tlsState, c.peerFingerprint, c.omsSecret, c.legitimation = nil, nil, tls.ConnectionState{}, nil, nil, nil
 	c.renewErr = nil
 	c.subscriptions, c.alarmSubscriptions, c.subscriptionCounter, c.subscriptionRelation = nil, nil, 0, 0
+	c.blockWatches = nil
 	c.generation++
 	c.userClosed = false
 	return c.open(ctx)

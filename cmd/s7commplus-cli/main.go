@@ -23,7 +23,24 @@
 //	read-lids-multi AREA:LID:LID...    one line per variable
 //	write-lids-multi AREA:LID:LID=HEX...  one line per variable
 //	read-tags BLOCK.TAG...             one line per tag
+//	tag-details                        retain, accessible, writable and visible of every tag
+//	languages, text-lists [LCID...], alarm-texts [LCID...], alarm-classes, alarm-messages
+//	                                   the texts the PLC holds, and its active alarms with them
+//	program-structure                  the blocks and tag tables with their folders
+//	cycle-time, memory-usage, limits   the state of the CPU and what it allows its clients
+//	snapshot DB                        every value of a data block at once
+//	load-snapshot DB TYPE_INFO LAYOUT_STAMP CLASSIC RETAIN VOLATILE --allow-control
+//	reset-to-start-values DB --allow-control
+//	traces, stored-traces              the trace jobs and the saved measurements
+//	create-trace NAME REQUEST TRIGGER INTERPRETATION SIZE --allow-control
+//	enable-trace ID on|off --allow-control
+//	delete-trace ID --allow-control, delete-stored-trace ID --allow-control
+//	watch-block COUNT NAME REQUEST TRIGGER --allow-control
 //	subscribe COUNT AREA:LID:LID...    COUNT notifications, "REF=HEX" per item, then unsubscribe
+//
+// docs/CLI.md of s7commplus-lean describes what the commands from tag-details to watch-block
+// print. Loading a snapshot or the start values overwrites every value of the block and needs
+// --session-role 1, which asks the PLC for that role at connect.
 //
 // The multi-item commands print, per item in order, the bytes as hex (read-multi), the
 // datatype and bytes (read-lids-multi), ok (write-multi, write-lids-multi, which writes
@@ -68,12 +85,17 @@ import (
 	s7 "github.com/gijzelaerr/s7commplus-go"
 )
 
-const usage = "usage: s7commplus-cli [--emulator] [--timeout SECONDS] [--max-items N] [--max-request-bytes N] [--sessionkey] [--session-key-fingerprint FF:KEYID] [--test-key2 HEX] [--renew] " +
+const usage = "usage: s7commplus-cli [--emulator] [--timeout SECONDS] [--session-role N] [--max-items N] [--max-request-bytes N] [--sessionkey] [--session-key-fingerprint FF:KEYID] [--test-key2 HEX] [--renew] " +
 	"[--pin SHA256HEX | --insecure | --tls-ca PEM] [--tls-cert PEM --tls-key PEM] [--password PW [--user NAME]] HOST PORT " +
 	"(info | read DB START SIZE | write DB START HEX | browse | cpu-state | block-properties RID | read-lids AREA LID... | " +
 	"type-of AREA | type-info | symbols | read-tag BLOCK.TAG | read-tags BLOCK.TAG... | " +
 	"read-multi DB:START:SIZE... | write-multi DB:START:HEX... | read-lids-multi AREA:LID:LID... | " +
-	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run | read-value NAME | write-value NAME JSON | device-info | program-objects | explore-xml DICTDIR RID [ATTR...] | comments DICTDIR | session-info)"
+	"write-lids-multi AREA:LID:LID=HEX... | subscribe COUNT AREA:LID:LID... | alarms | subscribe-alarms COUNT | identification | plc-time | set-plc-time UNIX_NS | operating-state stop|run | read-value NAME | write-value NAME JSON | device-info | program-objects | explore-xml DICTDIR RID [ATTR...] | comments DICTDIR | session-info | " +
+	"tag-details | languages | text-lists [LCID...] | alarm-texts [LCID...] | alarm-classes | alarm-messages | program-structure | " +
+	"cycle-time | memory-usage | limits | snapshot DB | traces | stored-traces | " +
+	"(load-snapshot DB TYPE_INFO LAYOUT_STAMP CLASSIC RETAIN VOLATILE | reset-to-start-values DB | " +
+	"create-trace NAME REQUEST TRIGGER INTERPRETATION SIZE | enable-trace ID on|off | delete-trace ID | delete-stored-trace ID | " +
+	"watch-block COUNT NAME REQUEST TRIGGER) --allow-control)"
 
 var errUsage = errors.New("usage")
 
@@ -174,6 +196,13 @@ func run(args []string) (int, error) {
 				return 2, errUsage
 			}
 			opts.Timeout = time.Duration(seconds * float64(time.Second))
+			rest = rest[2:]
+		case rest[0] == "--session-role" && len(rest) > 1:
+			role, err := parseNumber(rest[1], 32)
+			if err != nil {
+				return 2, errUsage
+			}
+			opts.SessionRole = uint32(role)
 			rest = rest[2:]
 		case rest[0] == "--renew":
 			renew = true
@@ -422,6 +451,9 @@ func parseCommand(args []string) (command, error) {
 		return nil, errUsage
 	}
 	name, args := args[0], args[1:]
+	if cmd, known, err := parseProgramCommand(name, args); known {
+		return cmd, err
+	}
 	switch {
 	case name == "read" && len(args) == 3:
 		db, err1 := parseDecimal(args[0], 16)

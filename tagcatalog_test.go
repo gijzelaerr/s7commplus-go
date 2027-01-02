@@ -165,9 +165,9 @@ func TestTagCatalogDoesNotTrustAFailedComparison(t *testing.T) {
 // TestEmulatorTagCatalog starts its own emulator, with the Python that integration/run.py
 // names in S7COMMPLUS_PYTHON, and changes its program under the client.
 func TestEmulatorTagCatalog(t *testing.T) {
-	t.Run("times", func(t *testing.T) { testEmulatorTagCatalog(t, 4, "--tags", "--type-times") })
+	t.Run("times", func(t *testing.T) { testEmulatorTagCatalog(t, 4, "--tags") })
 	// This PLC does not give a type's modification time on its own.
-	t.Run("no times", func(t *testing.T) { testEmulatorTagCatalog(t, 7, "--tags") })
+	t.Run("no times", func(t *testing.T) { testEmulatorTagCatalog(t, 7, "--tags", "--no-type-times") })
 }
 
 func testEmulatorTagCatalog(t *testing.T, writeRequests int, flags ...string) {

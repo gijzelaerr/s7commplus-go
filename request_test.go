@@ -102,7 +102,7 @@ func TestRequestsMatchPython(t *testing.T) {
 				got = buildGetVarSubstreamedPayload(tc.Object, tc.Address, tc.Fixed)
 			case "explore", "explore no attributes":
 				got = buildExplorePayload(tc.Object, tc.Attributes)
-			case "create object":
+			case "create object", "create object role 1":
 				var s session
 				got = s.encodeCreateObject(tc.Role).frame
 			case "session setup":
@@ -203,7 +203,7 @@ func TestRequestsMatchPython(t *testing.T) {
 			}
 		})
 	}
-	if seen < 41 {
+	if seen < 42 {
 		t.Errorf("only %d request cases ran", seen)
 	}
 }

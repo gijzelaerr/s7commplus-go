@@ -24,6 +24,7 @@ from pathlib import Path
 from s7commplus import Client
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from program_checks import program_checks
 from sessionkey_emulator import KEY2, SESSION_KEY
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -268,7 +269,8 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
             )
         device_checks(port, sessionkey)
         if not sessionkey:
-            program_checks(port)
+            program_object_checks(port)
+        program_checks(cli, expect, port, sessionkey)
         alarms = cli(port, "alarms")
         expect(alarms.returncode == 0 and alarms.stdout == "", f"alarms: the emulator has no active alarms: {alarms.stderr!r}")
         refused = cli(port, "subscribe-alarms", "1")
@@ -282,7 +284,7 @@ def run_checks(max_response_pdu: int | None, sessionkey: bool = False) -> None:
         emulator.wait(timeout=30)
 
 
-def program_checks(port: int) -> None:
+def program_object_checks(port: int) -> None:
     """program-objects and explore-xml, compared with the Python client."""
     import s7commplus.zlib_dicts
 
