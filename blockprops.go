@@ -41,7 +41,8 @@ type Text struct {
 // BlockProperties are a block's properties; a property the PLC did not send (in the
 // expected form) is nil.
 type BlockProperties struct {
-	ClassID                uint32
+	RelationID, ClassID    uint32
+	ClassFlags             uint32
 	Name                   []byte // UTF-8
 	Number, Language       *uint64
 	LoadMemory, WorkMemory *uint64
@@ -56,21 +57,12 @@ type BlockProperties struct {
 	IdentES []byte
 }
 
-// BlockType is DB, FB, FC or OB from the block's ClassId (s7commplus _BLOCK_TYPES), or ""
-// for a ClassId not seen for a block.
-func (p BlockProperties) BlockType() string {
-	switch p.ClassID {
-	case IDDBClass, IDTechnologyObjectClass:
-		return "DB"
-	case 2578:
-		return "FB"
-	case 2579:
-		return "FC"
-	case 2640, 2647:
-		return "OB"
-	}
-	return ""
-}
+// BlockType is "DB", "FB", "FC", "OB", "SFB" or "SFC", or "" for a ClassId not seen for a
+// block.
+func (p BlockProperties) BlockType() string { return blockTypeOf(p.ClassID, p.RelationID) }
+
+// IsFailsafe reports whether this is a failsafe block.
+func (p BlockProperties) IsFailsafe() bool { return p.ClassFlags&failsafeClassFlag != 0 }
 
 // DataBlockKind is the kind of a data block without an IdentES document, from its type
 // info (s7commplus _datablock_kind): "global" for a type info 0x9200 plus its own
@@ -104,9 +96,9 @@ type attribute struct {
 	value Value
 }
 
-// objectAttributes returns the ClassId and own attributes of the first object
-// relationID in the tree.
-func objectAttributes(relationID uint32, items []Item) (uint32, []attribute, bool) {
+// objectAttributes returns the start and own attributes of the first object relationID in
+// the tree.
+func objectAttributes(relationID uint32, items []Item) (Item, []attribute, bool) {
 	for i, it := range items {
 		if it.Kind != ItemObjectStart || it.RelationID != relationID {
 			continue
@@ -117,7 +109,7 @@ func objectAttributes(relationID uint32, items []Item) (uint32, []attribute, boo
 			switch in.Kind {
 			case ItemObjectEnd:
 				if depth == 0 {
-					return it.ClassID, out, true
+					return it, out, true
 				}
 				depth--
 			case ItemObjectStart, ItemAttributeStruct, ItemMemberStruct:
@@ -132,9 +124,9 @@ func objectAttributes(relationID uint32, items []Item) (uint32, []attribute, boo
 				}
 			}
 		}
-		return it.ClassID, out, true
+		return it, out, true
 	}
-	return 0, nil, false
+	return Item{}, nil, false
 }
 
 func scalarOf(attrs []attribute, id uint32, types ...byte) (Value, bool) {
@@ -189,11 +181,11 @@ func textsOf(attrs []attribute, id uint32) []Text {
 // DecodeBlockProperties returns the properties of the block relationID in a decoded
 // EXPLORE reply.
 func DecodeBlockProperties(relationID uint32, items []Item) (BlockProperties, error) {
-	classID, attrs, ok := objectAttributes(relationID, items)
+	block, attrs, ok := objectAttributes(relationID, items)
 	if !ok {
 		return BlockProperties{}, fmt.Errorf("%w: EXPLORE reply holds no object %d", ErrProtocol, relationID)
 	}
-	p := BlockProperties{ClassID: classID}
+	p := BlockProperties{RelationID: relationID, ClassID: block.ClassID, ClassFlags: block.ClassFlags}
 	if v, ok := scalarOf(attrs, IDObjectVariableTypeName, TypeWString); ok {
 		p.Name = v.Raw
 	}

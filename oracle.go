@@ -42,6 +42,10 @@ func optUint(v *uint64) string {
 }
 
 func decodeOracle(kind string, data []byte) (string, int, error) {
+	if program := programOracles[kind]; program != nil {
+		result, err := program(data)
+		return result, 0, err
+	}
 	switch kind {
 	case "u32":
 		v, n, err := vlq.DecodeUint32(data)

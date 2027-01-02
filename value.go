@@ -330,7 +330,7 @@ func decodeValue(c *cursor) (Value, error) {
 		return Value{}, err
 	}
 	switch flags {
-	case 0x10, 0x90:
+	case 0x10, 0x20, 0x90: // 0x20 is an address array: an S7-1500 sends its project languages so
 		c.offset++
 		datatype, err := c.u8()
 		if err != nil {

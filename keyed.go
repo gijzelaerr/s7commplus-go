@@ -37,6 +37,10 @@ const (
 func responseIntegrity(emulator bool, family sessionkey.Family, function uint16) (replyIntegrity, int) {
 	s71200 := family == sessionkey.FamilyS71200
 	s71500 := family == sessionkey.FamilyS71500
+	if function == FunctionSetVarSubstreamed {
+		// The return value comes first, as in checkLegitimationReply.
+		return integrityAfterBody, 0
+	}
 	if emulator {
 		switch {
 		case function == FunctionGetMultiVariables && s71500:

@@ -132,7 +132,7 @@ func TestAlarmsDecodeAsPython(t *testing.T) {
 		switch tc.Kind {
 		case "explore":
 			var err error
-			if alarms, err = decodeAlarmExplore(data, tc.Languages); err != nil {
+			if alarms, err = decodeAlarmExplore(data, tc.Languages, nil); err != nil {
 				t.Fatalf("%s: %v", tc.Name, err)
 			}
 		case "notification":
@@ -163,7 +163,7 @@ func TestAlarmsDecodeAsPython(t *testing.T) {
 }
 
 func TestAlarmExploreRefusal(t *testing.T) {
-	_, err := decodeAlarmExplore(mustHex(t, "c08895b080e6a5fff4000000000e00000000"), nil)
+	_, err := decodeAlarmExplore(mustHex(t, "c08895b080e6a5fff4000000000e00000000"), nil, nil)
 	var rv *ReturnValueError
 	if !errors.As(err, &rv) {
 		t.Fatalf("a refused alarm EXPLORE gives %v", err)
@@ -185,7 +185,7 @@ func FuzzAlarms(f *testing.F) {
 		f.Add(b)
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
-		_, _ = decodeAlarmExplore(b, nil)
+		_, _ = decodeAlarmExplore(b, nil, nil)
 		_, _ = DecodeAlarmEvent(b, []uint32{1033})
 		_ = notificationSubscription(b)
 	})

@@ -8,6 +8,23 @@
 - `ReadIdentification` works on a CPU with no project loaded. Such a CPU answers the I&M1 to I&M3 reads with empty
   records, which was an error; their fields are now nil (gijzelaerr/s7commplus-python#352).
 
+- New, as in s7commplus-python (gijzelaerr/s7commplus-python#357 to #365):
+  - `Symbol.Declared` says whether a tag is retentive and what an HMI may do with it, `ProgramObject` and
+    `BlockProperties` have `BlockType` (with SFB and SFC) and `IsFailsafe`, and `FindBlock` finds a block by type and
+    name or number.
+  - `CycleTime`, `MemoryUsage` and `CommunicationLimits`.
+  - `TakeSnapshot` reads every value of a data block at once; `LoadSnapshot` and `ResetToStartValues` write a snapshot
+    or the start values back. They need `Options.SessionRole` 1, and no S7-1200 is known to accept them.
+  - `TextLists`, `Languages`, `AlarmTexts` and `AlarmClasses` read the texts the PLC holds, `Alarm.HMI` the class and
+    priority of an alarm. `ReadAlarmsWith` and `ReceiveAlarmsWith` fill in the texts of text lists.
+  - `ProgramStructure` reads the folders the blocks are in.
+  - `Traces`, `StoredTraces`, `CreateTrace`, `SetTraceEnabled`, `DeleteTrace` and `DeleteStoredTrace`, and
+    `CreateBlockWatch`, `ReceiveBlockWatchResult` and `DeleteBlockWatch`. Installing jobs was never run on a PLC.
+  - `s7commplus-cli` has commands for all of them, and `--session-role`.
+- Alarm texts of system diagnostics alarms, such as `@3W%d@`, are filled in, and `%x` shows a negative integer as the
+  unsigned number of its bytes.
+- An array with the flags 0x20 is read, as an S7-1500 sends its project languages.
+
 ## v0.3.0 (2026-12-25)
 
 - `ReceiveNotification` and `ReceiveAlarms` no longer block the client's other methods while they

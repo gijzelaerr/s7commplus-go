@@ -68,8 +68,10 @@ def cases() -> list[dict[str, object]]:
     add("explore no attributes", c._build_explore_request(52, []), object=52, attributes=[])
 
     conn = S7CommPlusConnection("127.0.0.1")
-    # The pinned s7commplus always asks for ServerSession.Role 1.
-    add("create object", conn._encode_create_object().frame, role=1)
+    add("create object", conn._encode_create_object().frame, role=0)
+    conn._sequence_number, conn._requested_session_role = 0, 1
+    add("create object role 1", conn._encode_create_object().frame, role=1)
+    conn._requested_session_role = None
     add("session setup", _build_session_setup_frame(0x70000123, 1, SSV, V1), session=0x70000123, sequence=1, ssv=SSV.hex())
     conn._session_id = 0x70000123
     conn._protocol_version = V1

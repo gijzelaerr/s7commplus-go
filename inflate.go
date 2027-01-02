@@ -1,6 +1,9 @@
 package s7commplus
 
-import "errors"
+import (
+	"errors"
+	"math"
+)
 
 // A raw DEFLATE (RFC 1951) decoder in the style of Mark Adler's puff.c, with zlib's
 // acceptance rules where they differ, ported from s7commplus-lean's Inflate module.
@@ -21,6 +24,8 @@ var errInflateTruncated = errors.New("inflate: input ends before the final block
 type bitReader struct {
 	data []byte
 	pos  int
+	// limit is the most bytes inflateCodes may put out, the dictionary's among them.
+	limit int
 }
 
 func (b *bitReader) bit() (int, error) {
@@ -149,6 +154,9 @@ func inflateCodes(lit, dist *huffman, b *bitReader, history []byte) ([]byte, err
 		sym, err := lit.decode(b)
 		if err != nil {
 			return nil, err
+		}
+		if len(history) >= b.limit && sym != 256 {
+			return nil, errors.New("inflate: the output is too large")
 		}
 		if sym < 256 {
 			history = append(history, byte(sym))
@@ -304,11 +312,19 @@ func storedBlock(b *bitReader, history []byte) ([]byte, error) {
 
 // inflateRaw inflates a raw DEFLATE stream with a preset dictionary. truncated reports
 // that the input ended before the final block did, which zlib's decompressobj answers
-// with the output so far and no error.
+// with the output so far and no error; out then holds the whole blocks.
 func inflateRaw(stream, dict []byte) (out []byte, truncated bool, err error) {
-	b := &bitReader{data: stream}
+	out, _, truncated, err = inflateLimited(stream, dict, math.MaxInt-len(dict))
+	return out, truncated, err
+}
+
+// inflateLimited is inflateRaw that refuses an output of much more than limit bytes; used
+// is how many bytes of the stream it read.
+func inflateLimited(stream, dict []byte, limit int) (out []byte, used int, truncated bool, err error) {
+	b := &bitReader{data: stream, limit: len(dict) + limit}
 	history := append([]byte(nil), dict...)
 	for {
+		complete := history
 		last, err := b.bit()
 		if err == nil {
 			var kind int
@@ -331,13 +347,13 @@ func inflateRaw(stream, dict []byte) (out []byte, truncated bool, err error) {
 			}
 		}
 		if errors.Is(err, errInflateTruncated) {
-			return nil, true, nil
+			return complete[len(dict):], len(stream), true, nil
 		}
 		if err != nil {
-			return nil, false, err
+			return nil, 0, false, err
 		}
 		if last == 1 {
-			return history[len(dict):], false, nil
+			return history[len(dict):], (b.pos + 7) / 8, false, nil
 		}
 	}
 }

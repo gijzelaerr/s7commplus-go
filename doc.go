@@ -36,7 +36,10 @@
 //
 // [Client.Subscribe] asks the PLC to report changes of a set of items, which
 // [Client.ReceiveNotification] returns. [Client.ReadAlarms] reads the active alarms and
-// [Client.SubscribeAlarms] with [Client.ReceiveAlarms] follows them.
+// [Client.SubscribeAlarms] with [Client.ReceiveAlarms] follows them. Alarm texts can name
+// text lists; [Client.TextLists] reads those, and [Client.ReadAlarmsWith] and
+// [Client.ReceiveAlarmsWith] fill them in. [Client.AlarmTexts], [Client.AlarmClasses] and
+// [Client.Languages] read the configured texts, the alarm classes and the project languages.
 //
 // # Program and device
 //
@@ -45,6 +48,21 @@
 // [Client.BlockProperties] describe the program, and [Client.GetComments] the comments
 // typed in TIA Portal. Comments come compressed against Siemens preset dictionaries that
 // this module does not ship (they are LGPL-3.0); load them with [LoadZlibDictionaries].
+// [Client.ProgramStructure] gives the folders the blocks are in, [Client.FindBlock] a block
+// by its type and name or number, and [Symbol].Declared whether a tag is retentive and what
+// an HMI may do with it.
+//
+// [Client.CycleTime], [Client.MemoryUsage] and [Client.CommunicationLimits] read the state of
+// the CPU and what it allows its clients. [Client.TakeSnapshot] reads every value of a data
+// block at once; [Client.LoadSnapshot] and [Client.ResetToStartValues] write a snapshot or
+// the start values back, in a session with [Options].SessionRole 1.
+//
+// # Traces and block watches
+//
+// [Client.Traces] and [Client.StoredTraces] read the PLC's trace jobs and saved measurements.
+// [Client.CreateTrace] installs a trace job and [Client.CreateBlockWatch] has the PLC report
+// the values inside a running block. The byte strings that say what to record are those of a
+// trace that TIA Portal made. Installing jobs changes the PLC and was never run on one.
 //
 // # Errors
 //
