@@ -1,13 +1,12 @@
 # Changelog
 
-## Unreleased
+## v0.4.0 (2027-01-02)
 
 - The client asks the PLC for no ServerSession.Role. It asked for role 1, which TIA Portal uses, and
   an S7-1200 was reported to refuse one of the two while the other is connected
   (gijzelaerr/s7commplus-python#11). `Options.SessionRole` asks for a role; 1 is the old behaviour.
 - `ReadIdentification` works on a CPU with no project loaded. Such a CPU answers the I&M1 to I&M3 reads with empty
   records, which was an error; their fields are now nil (gijzelaerr/s7commplus-python#352).
-
 - New, as in s7commplus-python (gijzelaerr/s7commplus-python#357 to #365):
   - `Symbol.Declared` says whether a tag is retentive and what an HMI may do with it, `ProgramObject` and
     `BlockProperties` have `BlockType` (with SFB and SFC) and `IsFailsafe`, and `FindBlock` finds a block by type and
@@ -19,7 +18,8 @@
     priority of an alarm. `ReadAlarmsWith` and `ReceiveAlarmsWith` fill in the texts of text lists.
   - `ProgramStructure` reads the folders the blocks are in.
   - `Traces`, `StoredTraces`, `CreateTrace`, `SetTraceEnabled`, `DeleteTrace` and `DeleteStoredTrace`, and
-    `CreateBlockWatch`, `ReceiveBlockWatchResult` and `DeleteBlockWatch`. Installing jobs was never run on a PLC.
+    `CreateBlockWatch`, `ReceiveBlockWatchResult` and `DeleteBlockWatch`.
+    Installing these jobs, and loading a snapshot with this library, has run on the emulator only, never on a PLC.
   - `s7commplus-cli` has commands for all of them, and `--session-role`.
 - Alarm texts of system diagnostics alarms, such as `@3W%d@`, are filled in, and `%x` shows a negative integer as the
   unsigned number of its bytes.
